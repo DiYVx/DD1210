@@ -136,7 +136,17 @@ local SEA3 = {
     TikiQuest1 = V(-16548,55,-173), TikiQuest2 = V(-16539,56,1052), TikiQuest3 = V(-16665,106,1580),
 }
 local PLACES = {[4442272183] = 2, [79091703265657] = 2, [7449423635] = 3, [100117331123089] = 3}
-local SEA = tonumber(tostring(workspace:GetAttribute("MAP")):match("%d")) or PLACES[game.PlaceId] or 1
+local function island(name)
+    local a, b = workspace:FindFirstChild("Map"), RS:FindFirstChild("MapStash")
+    return (a and a:FindFirstChild(name)) or (b and b:FindFirstChild(name))
+end
+local SEA = tonumber(tostring(workspace:GetAttribute("MAP")):match("%d")) or PLACES[game.PlaceId]
+    or (island("Dressrosa") and 2) or (island("Turtle") and 3)
+if not SEA then -- cấp cao mà không nhận ra Sea
+    local lv = game:GetService("Players").LocalPlayer:WaitForChild("Data").Level.Value
+    SEA = (lv >= 1500 and 3) or (lv >= 700 and 2) or 1
+    warn("DD12: đoán Sea " .. SEA .. " theo level, PlaceId " .. game.PlaceId)
+end
 local GIVERS = ({SEA1, SEA2, SEA3})[SEA] or SEA1
 
 local function pick()
@@ -206,6 +216,22 @@ end)
 
 local function moveTo(root, goal, dt)
     local offset = goal - root.Position
+    local inShip, toShip = root.Position.Z > 30000, goal.Z > 30000
+    if SEA == 2 and inShip ~= toShip then -- qua lại Cursed Ship bằng cửa thuyền ma
+        local ghost, ship = Vector3.new(-6508.6, 89, -132.8), Vector3.new(923.2, 127, 32852.8)
+        local door, other = ghost, ship
+        if inShip then door, other = ship, ghost end
+        hold(root)
+        local gap = door - root.Position
+        if gap.Magnitude > 6 then
+            local speed = _G.DD12_SPEED and _G.DD12_SPEED() or 150
+            root.CFrame += gap.Unit * math.min(gap.Magnitude, speed * dt)
+        elseif os.clock() - lastGate > 2 then -- tới cửa rồi mới xin qua
+            lastGate = os.clock()
+            task.spawn(function() RS.Remotes.CommF_:InvokeServer("requestEntrance", other) end)
+        end
+        return math.huge
+    end
     local gate, best = nil, offset.Magnitude - 2000 -- chỉ dùng cổng nếu rút ngắn >2000
     for _, p in ipairs(ENTRANCES[SEA] or {}) do
         local d = (goal - p).Magnitude
@@ -1315,13 +1341,38 @@ task.spawn(function()
         img:Destroy()
     end
     frame.Visible = true
-    -- {ảnh, góc x, góc y}: 1 trên trái, 2 trên phải, 3 dưới trái, 4 dưới phải
-    for _, c in ipairs({{1, 0, 0}, {2, 1, 0}, {3, 0, 1}, {4, 1, 1}}) do
-        if imgs[c[1]] then
-            local p = new("ImageLabel", {Image = imgs[c[1]], BackgroundTransparency = 1, ZIndex = 5,
-                AnchorPoint = Vector2.new(0.5, 0.5), Position = mid, Size = UDim2.fromOffset(64, 64)}, frame)
-            TS:Create(p, TweenInfo.new(0.6, Enum.EasingStyle.Back), {Position = UDim2.fromScale(c[2], c[3])}):Play()
+end)
+end
+
+-- ===== THU NHỎ MỤC, ICON LỚN, DÒNG TRẠNG THÁI =====
+do
+    frame.Size = UDim2.fromOffset(450, 290)
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("TextButton") or o:IsA("TextLabel") then
+            o.TextSize = 12
+            if o:IsA("TextButton") and o.Size.Y.Offset > 27 then
+                o.Size = UDim2.new(o.Size.X.Scale, o.Size.X.Offset, 0, 27)
+            end
         end
     end
-end)
+    toggleMenu.Size = UDim2.fromOffset(64, 64)
+    for _, c in ipairs(toggleMenu:GetDescendants()) do
+        if c:IsA("UICorner") then c.CornerRadius = UDim.new(0.5, 0) end
+    end
+
+    -- hiện trạng thái farm/boss trên màn hình để thấy lỗi
+    local bar = new("TextLabel", {Size = UDim2.new(0.5, 0, 0, 30), Position = UDim2.new(0.25, 0, 0, 0),
+        BackgroundTransparency = 0.4, BackgroundColor3 = Color3.new(0, 0, 0), TextColor3 = Color3.new(1, 1, 1),
+        TextSize = 12, TextWrapped = true, Visible = false}, gui)
+    task.spawn(function()
+        while gui.Parent do
+            local on = farming
+            for _, o in ipairs(frame:GetDescendants()) do
+                if o:IsA("TextButton") and o.Text == "Auto Farm Boss: ON" then on = true end
+            end
+            bar.Visible = on
+            bar.Text = "Sea " .. SEA .. " | " .. status.Text
+            task.wait(0.5)
+        end
+    end)
 end
