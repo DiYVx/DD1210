@@ -567,7 +567,7 @@ for _, o in ipairs(frame:GetDescendants()) do
         o.Font, o.TextSize = Enum.Font.GothamMedium, 13
         corner(o)
         if o.Text == "DD12" then
-            o.Text, o.TextSize, o.Font = "  DD12 | Blox Fruits", 16, Enum.Font.GothamBold
+            o.Text, o.TextSize, o.Font = "  4MuaAlone | Blox Fruits", 16, Enum.Font.GothamBold
             o.BackgroundColor3, o.TextColor3 = BG, RED
             o.TextXAlignment = Enum.TextXAlignment.Left
         elseif o.Text:match(": O[NF]F?$") then
@@ -994,9 +994,9 @@ local SPEED = 150
 _G.DD12_SPEED = function() return SPEED end
 
 local function asset(file) -- ảnh của bạn đặt trong Delta/Workspace
-    if file == "dd12_icon.png" and writefile and isfile and not isfile(file) then
+    if writefile and isfile and not isfile(file) then
         local ok, data = pcall(game.HttpGet, game, "https://raw.githubusercontent.com/DiYVx/DD1210/main/dd12_icon.png")
-        if ok then writefile(file, data) end
+        if ok and not data:find("^404") then writefile(file, data) end
     end
     if getcustomasset and isfile and isfile(file) then return getcustomasset(file) end
 end
@@ -1279,9 +1279,9 @@ task.spawn(function()
     local d = new("TextLabel", {Text = "D", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = RED,
         BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = mid,
         Size = UDim2.fromOffset(140, 140)}, gui)
-    local imgs = {asset("dd12_kitty.png"), asset("dd12_kuromi.png")}
+    local imgs = {asset("dd12_goc1.png"), asset("dd12_goc2.png"), asset("dd12_goc3.png"), asset("dd12_goc4.png")}
     local pals = {}
-    for i = 1, 2 do
+    for i = 1, 4 do
         if imgs[i] then
             pals[i] = new("ImageLabel", {Image = imgs[i], BackgroundTransparency = 1, ZIndex = 2,
                 AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(70, 70)}, gui)
@@ -1291,7 +1291,7 @@ task.spawn(function()
     while os.clock() - t0 < 3 do -- bay vòng quanh chữ D
         local a = (os.clock() - t0) * 4
         for i, p in pairs(pals) do
-            local ang = a + i * math.pi
+            local ang = a + i * math.pi / 2
             p.Position = UDim2.new(0.5, math.cos(ang) * 110, 0.5, math.sin(ang) * 80)
         end
         Run.RenderStepped:Wait()
@@ -1315,8 +1315,8 @@ task.spawn(function()
         img:Destroy()
     end
     frame.Visible = true
-    -- {ảnh, góc x, góc y}: ảnh 1 trên trái + dưới phải, ảnh 2 dưới trái + trên phải
-    for _, c in ipairs({{1, 0, 0}, {1, 1, 1}, {2, 0, 1}, {2, 1, 0}}) do
+    -- {ảnh, góc x, góc y}: 1 trên trái, 2 trên phải, 3 dưới trái, 4 dưới phải
+    for _, c in ipairs({{1, 0, 0}, {2, 1, 0}, {3, 0, 1}, {4, 1, 1}}) do
         if imgs[c[1]] then
             local p = new("ImageLabel", {Image = imgs[c[1]], BackgroundTransparency = 1, ZIndex = 5,
                 AnchorPoint = Vector2.new(0.5, 0.5), Position = mid, Size = UDim2.fromOffset(64, 64)}, frame)
