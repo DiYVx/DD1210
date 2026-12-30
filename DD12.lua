@@ -365,7 +365,7 @@ task.spawn(function()
                     table.insert(hits, {m, r})
                 end
             end
-            if (farming or _G.DD12_MAT or _G.DD12_SPC) and hits[1] and char:FindFirstChildOfClass("Tool") then
+            if (farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT) and hits[1] and char:FindFirstChildOfClass("Tool") then
                 local net = RS.Modules.Net
                 net["RE/RegisterAttack"]:FireServer(0)
                 sendHit(hits[1][2], hits)
@@ -523,7 +523,7 @@ step = function(dt)
     local inShip = root.Position.Z > 30000
     local goal = target and (flags["Bring Mob"] and anchor.Position or target.Position) or pos
     if not goal then hold(root) end
-    if not goal or moveTo(root, goal + Vector3.new(0, inShip and 14 or 20, 0), dt) > 25 or not target then return end
+    if not goal or moveTo(root, goal + Vector3.new(0, inShip and 12 or 16, 0), dt) > 25 or not target then return end
 
     for _, m in ipairs(workspace.Enemies:GetChildren()) do
         local r = alive(m)
@@ -878,7 +878,7 @@ local function fight(name, root, hum, dt)
     for _, m in ipairs(workspace.Enemies:GetChildren()) do
         local r = alive(m)
         if r and clean(m.Name) == name then
-            if moveTo(root, r.Position + Vector3.new(0, 20, 0), dt) < 10 then
+            if moveTo(root, r.Position + Vector3.new(0, 16, 0), dt) < 14 then
                 useWeapon(plr.Character, hum, r)
                 if plr.Character:FindFirstChildOfClass("Tool") then
                     RS.Modules.Net["RE/RegisterAttack"]:FireServer(0)
@@ -1115,7 +1115,7 @@ SIZE = Vector3.new(75, 75, 75)
 local bossOn, bossQuest = false, false
 Run.Stepped:Connect(function()
     if not gui.Parent then return end
-    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_MAT or _G.DD12_SPC or false
+    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or false
     if not hitbox then if next(saved) then restore() end return end
     for r in pairs(saved) do -- game bật lại va chạm nên phải tắt mỗi khung hình
         local h = r.Parent and r.Parent:FindFirstChildOfClass("Humanoid")
@@ -1486,7 +1486,7 @@ do
         TextSize = 12, TextWrapped = true, Visible = false}, gui)
     task.spawn(function()
         while gui.Parent do
-            local on = farming or _G.DD12_MAT or _G.DD12_SPC
+            local on = farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT
             for _, o in ipairs(frame:GetDescendants()) do
                 if o:IsA("TextButton") and o.Text == "Auto Farm Boss: ON" then on = true end
             end
@@ -1986,4 +1986,289 @@ do
             end
         end
     end
+end
+
+-- ===== SỰ KIỆN, UP RACE, ESP BỔ SUNG =====
+do
+local plr = game:GetService("Players").LocalPlayer
+local CS, VIM = game:GetService("CollectionService"), game:GetService("VirtualInputManager")
+local V = Vector3.new
+local ACCENT, INK, WHITE = Color3.fromRGB(236, 98, 150), Color3.fromRGB(45, 30, 45), Color3.new(1, 1, 1)
+local function call(...) return RS.Remotes.CommF_:InvokeServer(...) end
+
+local function label(p, order, text, h)
+    local l = new("TextLabel", {Size = UDim2.new(1, -8, 0, h or 24), LayoutOrder = order, Text = text,
+        BackgroundColor3 = WHITE, TextColor3 = INK, TextSize = 12, Font = Enum.Font.GothamMedium, TextWrapped = true}, p)
+    corner(l)
+    return l
+end
+local function sw(page, name, order)
+    local b = toggle(page, name, order)
+    b.Size, b.TextSize, b.TextColor3 = UDim2.new(1, -8, 0, 27), 12, INK
+    b.Activated:Connect(function() b.TextColor3 = opt[name] and WHITE or INK end)
+    return b
+end
+
+-- thanh bên
+local side
+for _, o in ipairs(frame:GetDescendants()) do
+    if o:IsA("TextButton") and o.Text == "⚔️ Farm" then side = o.Parent end
+end
+local page = new("ScrollingFrame", {Position = UDim2.fromOffset(124, 45), Size = UDim2.new(1, -132, 1, -52),
+    BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ScrollBarThickness = 3,
+    AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, frame)
+new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+pages["Up Race"] = page
+local tab = button("🧬 Up Race", {Size = UDim2.new(1, 0, 0, 27), LayoutOrder = 4, BackgroundColor3 = WHITE,
+    TextColor3 = INK, TextSize = 12, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left}, side)
+corner(tab)
+for _, t in ipairs(side:GetChildren()) do
+    if t:IsA("TextButton") then
+        t.Activated:Connect(function()
+            if t == tab then show("Up Race") end
+            for _, o in ipairs(side:GetChildren()) do
+                if o:IsA("TextButton") then
+                    o.BackgroundColor3 = o == t and ACCENT or WHITE
+                    o.TextColor3 = o == t and WHITE or INK
+                end
+            end
+        end)
+    end
+end
+
+local raceInfo = label(page, 1, "Race: ...", 40)
+sw("Up Race", "Auto Up Race V2/V3", 2)
+sw("Up Race", "Auto Turn V3", 3)
+sw("Up Race", "Auto Turn V4", 4)
+
+label(pages.Farm, 290, "Events", 22)
+sw("Farm", "Pirate Raid", 291)
+sw("Farm", "Factory Raid", 292)
+local summon = label(pages.Farm, 205, "Summon progress: Sea 3 only", 40)
+
+sw("Esp", "Esp Berries", 20)
+sw("Esp", "Esp Chest", 21)
+sw("Esp", "Esp Sea Event & Island", 22)
+
+-- ===== PIRATE / FACTORY: chỉ chạy khi sự kiện đang diễn ra =====
+local CASTLE = V(-5539, 314, -2972)
+local function raider()
+    for _, m in ipairs(workspace.Enemies:GetChildren()) do
+        local r = alive(m)
+        if r and (r.Position - CASTLE).Magnitude < 1200 then return m, r end
+    end
+end
+local function core()
+    for _, box in ipairs({workspace.Enemies, RS}) do
+        local m = box:FindFirstChild("Core")
+        local r = m and alive(m)
+        if r then return m, r end
+    end
+end
+
+-- ===== UP RACE =====
+local raceMsg, v2, v3, asked = "", nil, nil, 0
+local function has(name) return plr.Backpack:FindFirstChild(name) or plr.Character:FindFirstChild(name) end
+local function nearestChest(pos)
+    local best, dist = nil, math.huge
+    for _, c in ipairs(CS:GetTagged("_ChestTagged")) do
+        if not c:GetAttribute("IsDisabled") then
+            local p = c:GetPivot().Position
+            if (p - pos).Magnitude < dist then best, dist = p, (p - pos).Magnitude end
+        end
+    end
+    return best
+end
+
+task.spawn(function() -- hỏi server trạng thái nhiệm vụ
+    while gui.Parent do
+        pcall(function()
+            if opt["Auto Up Race V2/V3"] and SEA == 2 then
+                v2 = call("Alchemist", "1")
+                if v2 == 0 then call("Alchemist", "2")
+                elseif v2 == 2 then call("Alchemist", "3")
+                elseif v2 == -2 then
+                    v3 = call("Wenlocktoad", "1")
+                    if v3 == 0 then call("Wenlocktoad", "2")
+                    elseif v3 == 2 then call("Wenlocktoad", "3") end
+                end
+            end
+        end)
+        task.wait(3)
+    end
+end)
+
+local function upRace(root, hum, dt)
+    if SEA ~= 2 then raceMsg = "Go to Sea 2" return false end
+    if v2 == 1 then
+        for i = 1, 2 do
+            local fl = workspace:FindFirstChild("Flower" .. i)
+            if not has("Flower " .. i) and fl and fl.Transparency < 1 then
+                raceMsg = "Getting flower " .. i .. " (flower 1 only at night, 2 by day)"
+                moveTo(root, fl.Position, dt)
+                return true
+            end
+        end
+        if not has("Flower 3") then
+            raceMsg = "Farming Swan Pirate for flower 3"
+            if not fight("Swan Pirate", root, hum, dt) then moveTo(root, V(980, 120, 1270), dt) end
+            return true
+        end
+        raceMsg = "Waiting for flower 1/2 to spawn"
+    elseif v3 == 1 then
+        local race = plr.Data.Race.Value
+        if race == "Mink" then
+            local p = nearestChest(root.Position)
+            raceMsg = "V3 Mink: collecting chests"
+            if p then moveTo(root, p, dt) return true end
+        elseif race == "Human" then
+            raceMsg = "V3 Human: fighting Diamond, Jeremy, Fajita"
+            for _, b in ipairs({"Diamond", "Jeremy", "Fajita"}) do
+                if fight(b, root, hum, dt) then return true end
+                local m = RS:FindFirstChild(b)
+                if m and m:FindFirstChild("HumanoidRootPart") then
+                    moveTo(root, m.HumanoidRootPart.Position + V(0, 20, 0), dt)
+                    return true
+                end
+            end
+            raceMsg = "V3 Human: waiting for bosses"
+        else
+            raceMsg = "V3 " .. race .. ": do this quest manually"
+        end
+    end
+    return false
+end
+
+local evNext = step
+step = function(dt)
+    local char = plr.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    _G.DD12_EVT = false
+    if root and hum and hum.Health > 0 then
+        local m, r
+        if opt["Factory Raid"] and SEA == 2 then m, r = core() end
+        if not r and opt["Pirate Raid"] and SEA == 3 then m, r = raider() end
+        local busy = r or opt["Auto Up Race V2/V3"]
+        if busy then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = false end
+            end
+        end
+        if r then
+            _G.DD12_EVT, status.Text = true, "Event: " .. m.Name
+            if moveTo(root, r.Position + V(0, m.Name == "Core" and 4 or 16, 0), dt) < 14 then
+                useWeapon(char, hum, r)
+            end
+            return
+        end
+        if opt["Auto Up Race V2/V3"] then
+            _G.DD12_EVT = true
+            if upRace(root, hum, dt) then status.Text = raceMsg return end
+        end
+    end
+    evNext(dt)
+end
+
+task.spawn(function()
+    while gui.Parent do
+        pcall(function()
+            local done = v2 == -2 and (v3 == -2 and "V3 done" or "V2 done") or raceMsg
+            raceInfo.Text = "Race: " .. plr.Data.Race.Value .. "  " .. done
+            local char = plr.Character
+            if opt["Auto Turn V3"] then RS.Remotes.CommE:FireServer("ActivateAbility") end
+            local energy, on = char:FindFirstChild("RaceEnergy"), char:FindFirstChild("RaceTransformed")
+            if opt["Auto Turn V4"] and energy and energy.Value >= 1 and not (on and on.Value) then
+                VIM:SendKeyEvent(true, Enum.KeyCode.Y, false, game)
+                VIM:SendKeyEvent(false, Enum.KeyCode.Y, false, game)
+            end
+        end)
+        task.wait(2)
+    end
+end)
+
+-- tiến độ triệu hồi
+task.spawn(function()
+    while gui.Parent do
+        if SEA == 3 and frame.Visible then
+            pcall(function()
+                local cake = tostring(call("CakePrinceSpawner"))
+                local left = cake:match("%d+")
+                local map = workspace.Map:FindFirstChild("TikiOutpost")
+                local eyes = 0
+                for i = 1, 4 do
+                    local e = map and map:FindFirstChild("Eye" .. i, true)
+                    if e and e.Transparency < 1 then eyes += 1 end
+                end
+                summon.Text = "Cake Prince: " .. (left and (left .. " mobs left") or "ready / spawned")
+                    .. "\nTyrant: " .. (map and (eyes .. "/4 eyes lit" .. (eyes == 4 and " - break the vases" or "")) or "go to Tiki to check")
+            end)
+        end
+        task.wait(5)
+    end
+end)
+
+-- ===== ESP BỔ SUNG =====
+local marks = {}
+local function collect()
+    local found = {}
+    local function put(o, text, color)
+        local part = o:IsA("BasePart") and o or o:FindFirstChild("HumanoidRootPart") or o:FindFirstChildWhichIsA("BasePart", true)
+        if part then found[part] = {text, color} end
+    end
+    if opt["Esp Berries"] then
+        for _, bush in ipairs(CS:GetTagged("BerryBush")) do
+            for _, berry in pairs(bush:GetAttributes()) do
+                put(bush.Parent, tostring(berry), Color3.fromRGB(190, 110, 255))
+            end
+        end
+    end
+    if opt["Esp Chest"] then
+        for _, c in ipairs(CS:GetTagged("_ChestTagged")) do
+            if not c:GetAttribute("IsDisabled") then put(c, "Chest", Color3.fromRGB(255, 210, 0)) end
+        end
+    end
+    if opt["Esp Sea Event & Island"] then
+        local blue = Color3.fromRGB(0, 200, 255)
+        local beasts = workspace:FindFirstChild("SeaBeasts")
+        for _, m in ipairs(beasts and beasts:GetChildren() or {}) do put(m, "Sea Beast", blue) end
+        for _, m in ipairs(workspace.Enemies:GetChildren()) do
+            local n = m.Name
+            if n:find("Shark") or n:find("Piranha") or n:find("Fish Crew") or n:find("Ghost") or n:find("Leviathan") then
+                put(m, clean(n), blue)
+            end
+        end
+        local spots = workspace._WorldOrigin:FindFirstChild("Locations")
+        for _, o in ipairs(spots and spots:GetChildren() or {}) do
+            local n = o.Name
+            if n:find("Mirage") or n:find("Kitsune") or n:find("Prehistoric") or n:find("Frozen Dimension") or n:find("Leviathan") then
+                put(o, n, Color3.fromRGB(80, 255, 120))
+            end
+        end
+    end
+    return found
+end
+
+task.spawn(function()
+    while gui.Parent do
+        pcall(function()
+            local found = collect()
+            for part, m in pairs(marks) do
+                if not found[part] or not m.Parent then m:Destroy() marks[part] = nil end
+            end
+            local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+            for part, info in pairs(found) do
+                if not marks[part] then
+                    marks[part] = new("BillboardGui", {Size = UDim2.fromOffset(180, 40), AlwaysOnTop = true}, part)
+                    new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextSize = 15,
+                        TextColor3 = info[2], TextStrokeTransparency = 0, Font = Enum.Font.GothamBold}, marks[part])
+                end
+                local d = root and math.floor((part.Position - root.Position).Magnitude * 0.28) or 0
+                marks[part].TextLabel.Text = info[1] .. "\n" .. d .. " m"
+            end
+        end)
+        task.wait(1)
+    end
+    for _, m in pairs(marks) do m:Destroy() end
+end)
 end
