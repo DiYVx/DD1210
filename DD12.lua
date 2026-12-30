@@ -2337,10 +2337,13 @@ do
     end
 
     local function nearest(pos)
-        local best, model, dist = nil, nil, 3000
+        local best, model, dist = nil, nil, _G.DD12_MLIST and 6000 or 3000
         for _, m in ipairs(workspace.Enemies:GetChildren()) do
             local r = alive(m)
-            if r and (r.Position - pos).Magnitude < dist then best, model, dist = r, m, (r.Position - pos).Magnitude end
+            local want = _G.DD12_MLIST
+            if r and (not want or table.find(want.mobs, clean(m.Name))) and (r.Position - pos).Magnitude < dist then
+                best, model, dist = r, m, (r.Position - pos).Magnitude
+            end
         end
         return best, model
     end
@@ -2351,18 +2354,23 @@ do
         local char = plr.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not (m1 and root and hum and hum.Health > 0) then return mstNext(dt) end
+        if not (m1 and root and hum and hum.Health > 0) then _G.DD12_AIM = nil return mstNext(dt) end
         for _, p in ipairs(char:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
         local r, model = nearest(root.Position)
         if not r then
             hold(root)
+            _G.DD12_AIM = nil
             status.Text = "Mastery: no enemy nearby"
+            if _G.DD12_MLIST and SEA == 3 then moveTo(root, _G.DD12_MLIST.home, dt) end
             return
         end
         status.Text = "Mastery " .. kind .. " → " .. clean(model.Name)
-        if moveTo(root, r.Position + Vector3.new(0, 20, 0), dt) > 25 then return end -- cao hơn tầm đánh của quái
+        local high = _G.DD12_MH or 9
+        if moveTo(root, r.Position + Vector3.new(0, high, 0), dt) > high + 6 then return end
+        root.CFrame = CFrame.lookAt(root.Position, r.Position) -- quay người vào quái để đòn M1 chém trúng
+        _G.DD12_AIM = r.Position
 
         local tool = char:FindFirstChildOfClass("Tool")
         if not tool or tool.ToolTip ~= kind then
@@ -2373,7 +2381,6 @@ do
             return
         end
         local cam = workspace.CurrentCamera
-        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, r.Position) -- để chiêu hướng vào quái
 
         if os.clock() - hitAt > 0.25 then
             hitAt = os.clock()
@@ -2402,7 +2409,8 @@ do
                 local a, z = frame.AbsolutePosition, frame.AbsolutePosition + frame.AbsoluteSize
                 covered = point.X >= a.X and point.X <= z.X and point.Y >= a.Y and point.Y <= z.Y
             end
-            if seen and not covered and not game:GetService("GuiService").MenuIsOpen then
+            if not seen then point = Vector3.new(cam.ViewportSize.X * 0.75, cam.ViewportSize.Y * 0.35, 0) end
+            if not covered and not game:GetService("GuiService").MenuIsOpen then
                 if game:GetService("UserInputService").TouchEnabled then -- cảm ứng: không hiện con trỏ
                     VIM:SendTouchEvent(7, 0, point.X, point.Y)
                     task.delay(0.05, function() VIM:SendTouchEvent(7, 2, point.X, point.Y) end)
@@ -2460,11 +2468,190 @@ do
     end
 end
 
+-- ===== MASTERY TARGET, ESP PLAYER, NHẶT ĐỒ, ẨN THÔNG BÁO =====
+do
+    local Players = game:GetService("Players")
+    local plr, CS = Players.LocalPlayer, game:GetService("CollectionService")
+    local V = Vector3.new
+
+    -- ghim chiêu: khi game hỏi vị trí chuột thì trả về vị trí quái
+    if hookmetamethod and checkcaller then
+        local mouse, old = plr:GetMouse(), nil
+        old = hookmetamethod(game, "__index", function(obj, key)
+            if _G.DD12_AIM and obj == mouse and not checkcaller() then
+                if key == "Hit" then return CFrame.new(_G.DD12_AIM) end
+            end
+            return old(obj, key)
+        end)
+    end
+
+    local function item(page, text, order)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, TextSize = 12,
+            Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(45, 30, 45), BackgroundColor3 = Color3.new(1, 1, 1)}, pages[page])
+        corner(b)
+        return b
+    end
+
+    local TARGETS = {
+        {name = "Nearest"},
+        {name = "Bone", home = V(-9500, 180, 5800), mobs = {"Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy"}},
+        {name = "Cake Prince", home = V(-2022, 60, -12300), mobs = {"Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker"}},
+    }
+    local head, rows = item("Farm", "Mastery Target: Nearest ▼", 34), {}
+    head.Activated:Connect(function()
+        for _, r in ipairs(rows) do r.Visible = not r.Visible end
+    end)
+    for i, t in ipairs(TARGETS) do
+        local r = item("Farm", "   " .. t.name, 34)
+        r.Visible, rows[i] = false, r
+        r.Activated:Connect(function()
+            _G.DD12_MLIST = t.mobs and t or nil
+            head.Text = "Mastery Target: " .. t.name .. " ▼"
+            for _, o in ipairs(rows) do o.Visible = false end
+        end)
+    end
+    local heights, idx = {9, 12, 16, 20, 6}, 1
+    local hb = item("Farm", "Mastery Height: 9 (tap to change)", 35)
+    hb.Activated:Connect(function()
+        idx = idx % #heights + 1
+        _G.DD12_MH = heights[idx]
+        hb.Text = "Mastery Height: " .. heights[idx] .. " (tap to change)"
+    end)
+
+    local on = {}
+    local function sw(page, name, order) -- nút có công tắc
+        local b = item(page, name .. ": OFF", order)
+        local track = new("Frame", {Size = UDim2.fromOffset(34, 16), Position = UDim2.new(1, -42, 0.5, -8),
+            BackgroundColor3 = Color3.fromRGB(90, 90, 95), ZIndex = 3}, b)
+        local knob = new("Frame", {Size = UDim2.fromOffset(12, 12), Position = UDim2.fromOffset(2, 2),
+            BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 4}, track)
+        corner(track, 8) corner(knob, 6)
+        b:GetPropertyChangedSignal("Text"):Connect(function()
+            local v = b.Text:sub(-4) == ": ON"
+            track.BackgroundColor3 = v and Color3.fromRGB(60, 190, 90) or Color3.fromRGB(90, 90, 95)
+            knob.Position = UDim2.fromOffset(v and 20 or 2, 2)
+        end)
+        b.Activated:Connect(function()
+            on[name] = not on[name]
+            b.Text = name .. (on[name] and ": ON" or ": OFF")
+        end)
+    end
+    sw("Esp", "Esp Player", 23)
+    sw("Setting", "Tween Chest", 10)
+    sw("Setting", "Tween Berries", 11)
+    sw("Setting", "Remove Notify", 12)
+
+    -- ESP người chơi
+    local marks = {}
+    task.spawn(function()
+        while gui.Parent do
+            pcall(function()
+                local me = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+                for _, p in ipairs(Players:GetPlayers()) do
+                    local char = p ~= plr and p.Character
+                    local root = char and char:FindFirstChild("HumanoidRootPart")
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    local m = marks[p]
+                    if on["Esp Player"] and root and hum and me then
+                        if not m or m.Parent ~= root then
+                            if m then m:Destroy() end
+                            m = new("BillboardGui", {Size = UDim2.fromOffset(200, 40), AlwaysOnTop = true,
+                                StudsOffset = V(0, 3, 0)}, root)
+                            new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextSize = 13,
+                                TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0, Font = Enum.Font.GothamBold}, m)
+                            marks[p] = m
+                        end
+                        local data = p:FindFirstChild("Data")
+                        local lv = data and data:FindFirstChild("Level") and data.Level.Value or "?"
+                        m.TextLabel.Text = ("%s | Lv %s\nHP %d%% | %d m"):format(p.Name, tostring(lv),
+                            math.floor(hum.Health / math.max(hum.MaxHealth, 1) * 100),
+                            math.floor((root.Position - me.Position).Magnitude * 0.28))
+                    elseif m then
+                        m:Destroy()
+                        marks[p] = nil
+                    end
+                end
+                for p, m in pairs(marks) do
+                    if not p.Parent then m:Destroy() marks[p] = nil end
+                end
+            end)
+            task.wait(0.5)
+        end
+        for _, m in pairs(marks) do m:Destroy() end
+    end)
+
+    -- nhặt rương / quả mọng
+    local skip = {} -- đã ghé thì bỏ qua 60 giây
+    local function nearest(tag, pos, valid)
+        local best, part, dist = nil, nil, math.huge
+        for _, o in ipairs(CS:GetTagged(tag)) do
+            if valid(o) and (not skip[o] or os.clock() - skip[o] > 60) then
+                local model = tag == "BerryBush" and o.Parent or o
+                local p = model:GetPivot().Position
+                if (p - pos).Magnitude < dist then best, part, dist = p, o, (p - pos).Magnitude end
+            end
+        end
+        return best, part
+    end
+
+    local arrived
+    local lootNext = step
+    step = function(dt)
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root and (on["Tween Chest"] or on["Tween Berries"]) then
+            local goal, obj, berry
+            if on["Tween Berries"] then
+                goal, obj = nearest("BerryBush", root.Position, function(o) return next(o:GetAttributes()) ~= nil end)
+                berry = goal ~= nil
+            end
+            if not goal and on["Tween Chest"] then
+                goal, obj = nearest("_ChestTagged", root.Position, function(o) return not o:GetAttribute("IsDisabled") end)
+            end
+            if goal then
+                for _, p in ipairs(char:GetDescendants()) do
+                    if p:IsA("BasePart") then p.CanCollide = false end
+                end
+                status.Text = berry and "Collecting berries" or "Collecting chest"
+                if moveTo(root, goal, dt) < 6 then
+                    arrived = arrived or os.clock()
+                    if berry and fireproximityprompt then
+                        for _, d in ipairs(obj.Parent:GetDescendants()) do
+                            if d:IsA("ProximityPrompt") then fireproximityprompt(d) end
+                        end
+                    end
+                    if os.clock() - arrived > 2 then skip[obj], arrived = os.clock(), nil end
+                else
+                    arrived = nil
+                end
+                return
+            end
+        end
+        lootNext(dt)
+    end
+
+    -- ẩn thông báo nhận kinh nghiệm / tiền, giữ thông báo sự kiện và boss
+    local function check(label)
+        if not (on["Remove Notify"] and label:IsA("TextLabel")) then return end
+        local t = label.Text:lower()
+        if t:find("exp") or t:find("kinh nghi") or t:find("earned") or t:find("đã nhận") or t:find("Đã nhận") then
+            label.Visible = false
+        end
+    end
+    plr.PlayerGui.DescendantAdded:Connect(function(o)
+        if gui.Parent and o:IsA("TextLabel") then
+            task.defer(check, o)
+            o:GetPropertyChangedSignal("Text"):Connect(function() check(o) end)
+        end
+    end)
+end
+
 -- ===== COLOR UI =====
 do
     local THEMES = {
         White = {bg = Color3.fromRGB(255, 236, 243), row = Color3.new(1, 1, 1), text = Color3.fromRGB(45, 30, 45), accent = Color3.fromRGB(236, 98, 150)},
         Black = {bg = Color3.fromRGB(16, 16, 18), row = Color3.fromRGB(40, 40, 46), text = Color3.new(1, 1, 1), accent = Color3.fromRGB(236, 98, 150)},
+        ["Light Pink"] = {bg = Color3.fromRGB(255, 214, 228), row = Color3.fromRGB(255, 242, 247), text = Color3.fromRGB(110, 40, 70), accent = Color3.fromRGB(245, 140, 180)},
         ["Green Lemon"] = {bg = Color3.fromRGB(150, 205, 70), row = Color3.new(1, 1, 1), text = Color3.fromRGB(35, 60, 15), accent = Color3.fromRGB(80, 140, 25)},
     }
     local theme, sel, side = THEMES.White, nil, nil
@@ -2478,7 +2665,7 @@ do
     head.Activated:Connect(function()
         for _, r in ipairs(rows) do r.Visible = not r.Visible end
     end)
-    for i, name in ipairs({"White", "Black", "Green Lemon"}) do
+    for i, name in ipairs({"White", "Black", "Green Lemon", "Light Pink"}) do
         local r = item("   " .. name, 40 + i)
         r.Visible, rows[i] = false, r
         r.Activated:Connect(function()
