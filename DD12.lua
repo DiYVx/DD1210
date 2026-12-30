@@ -2366,7 +2366,7 @@ do
             return
         end
         status.Text = "Mastery " .. kind .. " → " .. clean(model.Name)
-        if moveTo(root, r.Position + Vector3.new(0, 16, 0), dt) > 25 then return end
+        if moveTo(root, r.Position + Vector3.new(0, 20, 0), dt) > 25 then return end -- cao hơn tầm đánh của quái
 
         local tool = char:FindFirstChildOfClass("Tool")
         if not tool or tool.ToolTip ~= kind then
@@ -2384,11 +2384,19 @@ do
             local net = RS.Modules.Net
             if kind == "Gun" then
                 pcall(function() net["RE/ShootGunEvent"]:FireServer(r.Position, {r}) end)
-            elseif tool:FindFirstChild("LeftClickRemote") then
-                tool.LeftClickRemote:FireServer((r.Position - root.Position).Unit, 1)
-            else -- trái đánh kiểu cận chiến (Ice, Light...)
+            else
+                -- vùng đánh M1: gửi hit lên mọi quái trong 60 studs
+                local hits = {}
+                for _, m in ipairs(workspace.Enemies:GetChildren()) do
+                    local p = alive(m)
+                    if p and (p.Position - root.Position).Magnitude < 60 then
+                        table.insert(hits, {m, m:FindFirstChild("Head") or p})
+                    end
+                end
+                local click = tool:FindFirstChild("LeftClickRemote")
+                if click then click:FireServer((r.Position - root.Position).Unit, 1) end
                 net["RE/RegisterAttack"]:FireServer(0.1)
-                sendHit(r, {{model, r}})
+                if hits[1] then sendHit(hits[1][2], hits) end
             end
             tool:Activate()
             if not game:GetService("GuiService").MenuIsOpen then
