@@ -1115,7 +1115,7 @@ SIZE = Vector3.new(75, 75, 75)
 local bossOn, bossQuest = false, false
 Run.Stepped:Connect(function()
     if not gui.Parent then return end
-    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or false
+    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or _G.DD12_MST or false
     if not hitbox then if next(saved) then restore() end return end
     for r in pairs(saved) do -- game bật lại va chạm nên phải tắt mỗi khung hình
         local h = r.Parent and r.Parent:FindFirstChildOfClass("Humanoid")
@@ -1486,7 +1486,7 @@ do
         TextSize = 12, TextWrapped = true, Visible = false}, gui)
     task.spawn(function()
         while gui.Parent do
-            local on = farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT
+            local on = farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or _G.DD12_MST
             for _, o in ipairs(frame:GetDescendants()) do
                 if o:IsA("TextButton") and o.Text == "Auto Farm Boss: ON" then on = true end
             end
@@ -2271,4 +2271,160 @@ task.spawn(function()
     end
     for _, m in pairs(marks) do m:Destroy() end
 end)
+end
+
+-- ===== FARM MASTERY + AUTO SKILL =====
+do
+    local plr = game:GetService("Players").LocalPlayer
+    local VIM = game:GetService("VirtualInputManager")
+    local ACCENT, INK, WHITE = Color3.fromRGB(236, 98, 150), Color3.fromRGB(45, 30, 45), Color3.new(1, 1, 1)
+    local HEAD = Color3.fromRGB(245, 170, 200)
+    local farm = pages.Farm
+
+    local function item(text, order, color)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, BackgroundColor3 = color or WHITE,
+            TextColor3 = INK, TextSize = 12, Font = Enum.Font.GothamMedium}, farm)
+        corner(b)
+        return b
+    end
+    local function paint(b, on)
+        b.BackgroundColor3, b.TextColor3 = on and ACCENT or WHITE, on and WHITE or INK
+    end
+
+    local kind, m1, keys = "Blox Fruit", false, {}
+    local head = item("Farm Mastery: Fruit ▼", 300, HEAD)
+    local rows = {}
+    head.Activated:Connect(function()
+        for _, r in ipairs(rows) do r.Visible = not r.Visible end
+    end)
+    for i, v in ipairs({{"Fruit", "Blox Fruit"}, {"Gun", "Gun"}}) do
+        local r = item("   " .. v[1], 300 + i)
+        r.Visible, rows[i] = false, r
+        r.Activated:Connect(function()
+            kind, head.Text = v[2], "Farm Mastery: " .. v[1] .. " ▼"
+            for _, o in ipairs(rows) do o.Visible = false end
+        end)
+    end
+    local m1Btn = item("Auto M1: OFF", 304)
+    m1Btn.Activated:Connect(function()
+        m1 = not m1
+        _G.DD12_MST = m1
+        m1Btn.Text = "Auto M1: " .. (m1 and "ON" or "OFF")
+        paint(m1Btn, m1)
+    end)
+
+    local skillHead = item("Auto Skill ▼", 305, HEAD)
+    local skillRows = {}
+    skillHead.Activated:Connect(function()
+        for _, r in ipairs(skillRows) do r.Visible = not r.Visible end
+    end)
+    for i, k in ipairs({"Z", "X", "C", "V", "F"}) do
+        local r = item("   Skill " .. k .. ": OFF", 305 + i)
+        r.Visible, skillRows[i] = false, r
+        r.Activated:Connect(function() -- chọn được nhiều chiêu
+            keys[k] = not keys[k]
+            r.Text = "   Skill " .. k .. (keys[k] and ": ON" or ": OFF")
+            paint(r, keys[k])
+        end)
+    end
+
+    local function nearest(pos)
+        local best, model, dist = nil, nil, 3000
+        for _, m in ipairs(workspace.Enemies:GetChildren()) do
+            local r = alive(m)
+            if r and (r.Position - pos).Magnitude < dist then best, model, dist = r, m, (r.Position - pos).Magnitude end
+        end
+        return best, model
+    end
+
+    local hitAt, skillAt, skillIdx = 0, 0, 0
+    local mstNext = step
+    step = function(dt)
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (m1 and root and hum and hum.Health > 0) then return mstNext(dt) end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        local r, model = nearest(root.Position)
+        if not r then
+            hold(root)
+            status.Text = "Mastery: no enemy nearby"
+            return
+        end
+        status.Text = "Mastery " .. kind .. " → " .. clean(model.Name)
+        if moveTo(root, r.Position + Vector3.new(0, 16, 0), dt) > 25 then return end
+
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool or tool.ToolTip ~= kind then
+            for _, t in ipairs(plr.Backpack:GetChildren()) do
+                if t:IsA("Tool") and t.ToolTip == kind then hum:EquipTool(t) return end
+            end
+            status.Text = "Mastery: no " .. kind .. " in backpack"
+            return
+        end
+        local cam = workspace.CurrentCamera
+        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, r.Position) -- để chiêu hướng vào quái
+
+        if os.clock() - hitAt > 0.25 then
+            hitAt = os.clock()
+            local net = RS.Modules.Net
+            if kind == "Gun" then
+                pcall(function() net["RE/ShootGunEvent"]:FireServer(r.Position, {r}) end)
+            elseif tool:FindFirstChild("LeftClickRemote") then
+                tool.LeftClickRemote:FireServer((r.Position - root.Position).Unit, 1)
+            else -- trái đánh kiểu cận chiến (Ice, Light...)
+                net["RE/RegisterAttack"]:FireServer(0.1)
+                sendHit(r, {{model, r}})
+            end
+            tool:Activate()
+            if not game:GetService("GuiService").MenuIsOpen then
+                local x = cam.ViewportSize.X / 2
+                VIM:SendMouseButtonEvent(x, 1, 0, true, game, 0)
+                VIM:SendMouseButtonEvent(x, 1, 0, false, game, 0)
+            end
+        end
+
+        if os.clock() - skillAt > 0.8 then
+            local list = {}
+            for _, k in ipairs({"Z", "X", "C", "V", "F"}) do
+                if keys[k] then table.insert(list, k) end
+            end
+            if #list > 0 then
+                skillAt, skillIdx = os.clock(), skillIdx % #list + 1
+                local code = Enum.KeyCode[list[skillIdx]]
+                VIM:SendKeyEvent(true, code, false, game)
+                task.delay(0.15, function() VIM:SendKeyEvent(false, code, false, game) end)
+            end
+        end
+    end
+end
+
+-- ===== SỬA LỖI CHỮ KHÔNG HIỆN: vẽ lại khi mở trang =====
+do
+    local ACCENT, INK, WHITE = Color3.fromRGB(236, 98, 150), Color3.fromRGB(45, 30, 45), Color3.new(1, 1, 1)
+    local function redraw(p)
+        for _, o in ipairs(p:GetChildren()) do
+            if o:IsA("TextButton") or o:IsA("TextLabel") then
+                local text = o.Text
+                o.Text = ""
+                o.Text = text
+                o.TextTransparency, o.ZIndex = 0, 2
+                if text:match(": ON$") then
+                    o.BackgroundColor3, o.TextColor3 = ACCENT, WHITE
+                elseif not text:find("▼") and o.BackgroundTransparency < 1 then
+                    o.BackgroundColor3, o.TextColor3 = WHITE, INK
+                else
+                    o.TextColor3 = o.BackgroundTransparency < 1 and INK or ACCENT
+                end
+            end
+        end
+    end
+    for _, p in pairs(pages) do
+        p:GetPropertyChangedSignal("Visible"):Connect(function()
+            if p.Visible then task.defer(redraw, p) end
+        end)
+        redraw(p)
+    end
 end
