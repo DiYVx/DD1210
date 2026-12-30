@@ -2404,7 +2404,7 @@ do
         end
         local cam = workspace.CurrentCamera
 
-        if os.clock() - hitAt > 0.25 then
+        if os.clock() - hitAt > 0.4 then -- chậm hơn để không bấm vào lúc đang hồi đòn
             hitAt = os.clock()
             local net = RS.Modules.Net
             if kind == "Gun" then
@@ -2428,6 +2428,9 @@ do
             if not game:GetService("GuiService").MenuIsOpen then
                 local x = cam.ViewportSize.X / 2
                 local VU = game:GetService("VirtualUser")
+                -- gõ một phím không gán chức năng: game nhận đầu vào như khi tung skill, rồi mới nhận cú bấm M1
+                VIM:SendKeyEvent(true, Enum.KeyCode.F15, false, game)
+                VIM:SendKeyEvent(false, Enum.KeyCode.F15, false, game)
                 VU:CaptureController()
                 VU:Button1Down(Vector2.new(x, 1), cam.CFrame)
                 VIM:SendMouseButtonEvent(x, 1, 0, true, game, 0)
@@ -2647,18 +2650,47 @@ do
         lootNext(dt)
     end
 
-    -- ẩn thông báo nhận kinh nghiệm / tiền, giữ thông báo sự kiện và boss
-    local function check(label)
-        if not (on["Remove Notify"] and label:IsA("TextLabel")) then return end
-        local t = label.Text:lower()
-        if t:find("exp") or t:find("kinh nghi") or t:find("earned") or t:find("đã nhận") or t:find("Đã nhận") then
-            label.Visible = false
+    -- ẩn mọi thông báo thường, chỉ giữ sự kiện và boss
+    local KEEP = {"raid", "factory", "castle", "pirate", "spawn", "appear", "cake prince", "tyrant", "beard", "rip_indra",
+        "nhà máy", "hải tặc", "xuất hiện", "tấn công", "pháo đài", "râu", "hoàng tử bánh", "full moon", "trăng"}
+    local NOISE = {"exp", "kinh nghi", "earned", "đã nhận", "nhận được", "beli"}
+    local hidden = {}
+    local function has(t, list)
+        for _, w in ipairs(list) do
+            if t:find(w, 1, true) then return true end
         end
     end
-    plr.PlayerGui.DescendantAdded:Connect(function(o)
-        if gui.Parent and o:IsA("TextLabel") then
-            task.defer(check, o)
-            o:GetPropertyChangedSignal("Text"):Connect(function() check(o) end)
+    local function check(label, inNotify)
+        if not label:IsA("TextLabel") then return end
+        local t = label.Text:gsub("<[^>]->", ""):lower() -- bỏ thẻ RichText
+        if t == "" or has(t, KEEP) then return end
+        if inNotify or has(t, NOISE) and (t:find("%d") ~= nil) then
+            hidden[label] = hidden[label] or {label.Visible, label.TextTransparency, label.TextStrokeTransparency}
+            label.Visible, label.TextTransparency, label.TextStrokeTransparency = false, 1, 1
+        end
+    end
+    local function sweep(all)
+        for _, g in ipairs(plr.PlayerGui:GetChildren()) do
+            local notify = g.Name:lower():find("notif") ~= nil
+            if notify or all then
+                for _, d in ipairs(g:GetDescendants()) do
+                    check(d, notify or (d.Parent and d.Parent.Name:lower():find("notif") ~= nil))
+                end
+            end
+        end
+    end
+    local tick0 = 0
+    game:GetService("RunService").RenderStepped:Connect(function()
+        if not gui.Parent then return end
+        if on["Remove Notify"] then
+            local all = os.clock() - tick0 > 0.5
+            if all then tick0 = os.clock() end
+            sweep(all)
+        elseif next(hidden) then -- tắt thì trả lại như cũ
+            for label, v in pairs(hidden) do
+                label.Visible, label.TextTransparency, label.TextStrokeTransparency = v[1], v[2], v[3]
+            end
+            table.clear(hidden)
         end
     end)
 end
@@ -2675,7 +2707,7 @@ do
         ["Light Pink"] = {bg = rgb(255, 214, 228), row = rgb(255, 242, 247), text = rgb(110, 40, 70), accent = rgb(245, 140, 180)},
         Pineapple = {bg = rgb(255, 212, 60), row = rgb(255, 248, 210), text = rgb(90, 65, 0), accent = rgb(205, 130, 0)},
     }
-    local GLASS = {bg = rgb(200, 220, 255), row = white, text = white, accent = rgb(90, 170, 255), label = white}
+    local GLASS = {bg = rgb(190, 192, 198), row = white, text = rgb(20, 20, 25), accent = rgb(0, 122, 255), label = rgb(20, 20, 25)}
     local theme, glass, pending, sel, side = THEMES.White, false, false, nil, nil
     local orig = {}
 
@@ -2691,8 +2723,14 @@ do
     local hum0 = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
     local baseSpeed = math.floor(hum0 and hum0.WalkSpeed or 16)
     local baseJump = math.floor(hum0 and hum0.JumpPower or 50)
-    _G.DD12_SLIDER("Setting", "Speed Change", math.min(baseSpeed, 300), 300, 20, function(v) speed = v end)
+    _G.DD12_SLIDER("Setting", "Speed Change", math.min(baseSpeed, 5000), 5000, 20, function(v) speed = v end)
     _G.DD12_SLIDER("Setting", "Jump Change", math.min(baseJump, 200), 200, 21, function(v) jump = v end)
+    for _, o in ipairs(pages.Setting:GetChildren()) do
+        if o:IsA("TextButton") and (o.Text:find("^Speed Change") or o.Text:find("^Jump Change")) then
+            o.Size, o.TextSize, o.Font = UDim2.new(1, -8, 0, 27), 12, Enum.Font.GothamMedium
+            corner(o)
+        end
+    end
     local fog = item("Remove Fog: OFF", 22)
     fog.Activated:Connect(function()
         noFog = not noFog
@@ -2726,15 +2764,15 @@ do
                 o.TextColor3 = t.label or t.accent
                 return
             end
-            o.BackgroundTransparency = glass and (active and 0.35 or 0.75) or orig[o]
+            o.BackgroundTransparency = glass and ((active or title) and 0.2 or 0.45) or orig[o]
             o.BackgroundColor3 = (title or active) and t.accent or t.row
             o.TextColor3 = (title or active) and white or t.text
-            o.TextStrokeTransparency = glass and 0.6 or 1
+            o.TextStrokeTransparency = 1
         end
     end
     local function applyAll()
         frame.BackgroundColor3 = (glass and GLASS or theme).bg
-        frame.BackgroundTransparency = glass and 0.6 or 0
+        frame.BackgroundTransparency = glass and 0.45 or 0
         for _, o in ipairs(frame:GetDescendants()) do paint(o) end
     end
 
@@ -2769,10 +2807,6 @@ do
     local function setStyle()
         glass = pending
         if shine then shine:Destroy() shine = nil end
-        if glass then
-            shine = new("UIGradient", {Rotation = 60, Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.5), NumberSequenceKeypoint.new(1, 0.15)})}, frame)
-        end
         applyAll()
     end
     _G.DD12_APPLY = setStyle
@@ -2809,6 +2843,9 @@ do
                 end)
             end
         end
+    end
+    for _, o in ipairs(frame:GetChildren()) do
+        if o:IsA("ImageLabel") and o.Size == UDim2.fromScale(1, 1) then o:Destroy() end -- ảnh nền
     end
     applyAll()
 end
