@@ -324,6 +324,15 @@ for _, name in ipairs({"Bring Mob", "Fast Attack", "Auto Haki", "Auto Melee Stat
     end)
 end
 
+local function sendHit(part, hits)
+    local send = getrenv and getrenv()._G.SendHitsToServer
+    if send then
+        send(part, hits)
+    else
+        RS.Modules.Net["RE/RegisterHit"]:FireServer(part, hits)
+    end
+end
+
 local function alive(m)
     local h, r = m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("HumanoidRootPart")
     if h and r and h.Health > 0 then return r end
@@ -351,7 +360,7 @@ task.spawn(function()
             if flags["Fast Attack"] and farming and hits[1] and char:FindFirstChildOfClass("Tool") then
                 local net = RS.Modules.Net
                 net["RE/RegisterAttack"]:FireServer(0)
-                net["RE/RegisterHit"]:FireServer(hits[1][2], hits)
+                sendHit(hits[1][2], hits)
             end
         end)
         task.wait(0.15)
@@ -398,8 +407,11 @@ local function useWeapon(char, hum, aim)
         tool.LeftClickRemote:FireServer(dir, 1)
     else
         tool:Activate()
-        VirtualUser:CaptureController()
-        VirtualUser:ClickButton1(Vector2.new())
+        local view = workspace.CurrentCamera.ViewportSize
+        local x, y = view.X * 0.8, view.Y * 0.3
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+        vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
     end
 end
 
@@ -441,7 +453,7 @@ step = function(dt)
 
     if not was then -- vừa bật: bật hết chức năng hỗ trợ
         was, hitbox = true, true
-        for _, n in ipairs({"Bring Mob", "Fast Attack", "Auto Haki"}) do flags[n] = true end
+        for _, n in ipairs({"Fast Attack", "Auto Haki"}) do flags[n] = true end
         for _, b in ipairs(gui:GetDescendants()) do
             if b:IsA("TextButton") and (flags[b.Text:match("^(.-): ")] or b.Text:find("^Farm Hitbox")) then
                 b.Text = b.Text:gsub("OFF$", "ON")
@@ -477,7 +489,8 @@ step = function(dt)
         end
         return
     end
-    status.Text = current[2] .. ": " .. kills .. "/" .. need
+    local mh = target and target.Parent and target.Parent:FindFirstChildOfClass("Humanoid")
+    status.Text = current[2] .. ": " .. kills .. "/" .. need .. (mh and (" | máu " .. math.floor(mh.Health)) or "")
 
     local h = target and target.Parent and target.Parent:FindFirstChildOfClass("Humanoid")
     if not (h and h.Health > 0) then target = nil end
@@ -494,7 +507,7 @@ step = function(dt)
         anchor = target.CFrame
     end
     local goal = target and (flags["Bring Mob"] and anchor.Position or target.Position) or pos
-    if not goal or moveTo(root, goal + Vector3.new(0, 20, 0), dt) > 10 or not target then return end
+    if not goal or moveTo(root, goal + Vector3.new(0, 12, 0), dt) > 10 or not target then return end
 
     for _, m in ipairs(workspace.Enemies:GetChildren()) do
         local r = alive(m)
@@ -538,7 +551,7 @@ task.spawn(function()
             tool:Activate()
             local net = RS.Modules.Net
             net["RE/RegisterAttack"]:FireServer(0)
-            net["RE/RegisterHit"]:FireServer(hits[1][2], hits)
+            sendHit(hits[1][2], hits)
         end)
         task.wait(0.15)
     end
@@ -853,7 +866,7 @@ local function fight(name, root, hum, dt)
                 useWeapon(plr.Character, hum, r)
                 if plr.Character:FindFirstChildOfClass("Tool") then
                     RS.Modules.Net["RE/RegisterAttack"]:FireServer(0)
-                    RS.Modules.Net["RE/RegisterHit"]:FireServer(r, {{m, r}})
+                    sendHit(r, {{m, r}})
                 end
             end
             return true
@@ -1375,4 +1388,43 @@ do
             task.wait(0.5)
         end
     end)
+end
+
+-- ===== GIAO DIỆN GỌN =====
+do
+    local ACCENT, ROWC = Color3.fromRGB(236, 98, 150), Color3.new(1, 1, 1)
+    local INK = Color3.fromRGB(45, 30, 45)
+    frame.BackgroundColor3 = Color3.fromRGB(255, 236, 243)
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("UIGradient") then o.Enabled = false
+        elseif o:IsA("UIStroke") then o.Color = ACCENT
+        elseif o:IsA("TextButton") or o:IsA("TextLabel") then
+            o.Font, o.TextSize, o.TextColor3 = Enum.Font.GothamMedium, 12, INK
+            o.BackgroundTransparency = 0.1
+            if o.Text:find("4MuaAlone") then
+                o.BackgroundColor3, o.TextColor3, o.TextSize = ACCENT, ROWC, 14
+            elseif o.BackgroundColor3 ~= RED then
+                o.BackgroundColor3 = ROWC
+            end
+            if o:IsA("TextLabel") then
+                o.TextXAlignment = Enum.TextXAlignment.Left
+                new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, o)
+            end
+        end
+    end
+
+    local tabs = {}
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("TextButton") and pages[o.Text] then table.insert(tabs, o) end
+    end
+    local function mark(sel)
+        for _, t in ipairs(tabs) do
+            t.BackgroundColor3 = t == sel and ACCENT or ROWC
+            t.TextColor3 = t == sel and ROWC or INK
+        end
+    end
+    for _, t in ipairs(tabs) do
+        t.Activated:Connect(function() mark(t) end)
+        if t.Text == "Farm" then mark(t) show("Farm") end
+    end
 end
