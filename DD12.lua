@@ -1083,12 +1083,24 @@ local function slider(name, title, min, max, order, set)
     local knob = new("Frame", {Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0, 0, 1, -3), BackgroundColor3 = Color3.fromRGB(200, 40, 110), ZIndex = 3}, b)
     corner(knob, 8)
+    _G.DD12_SLIDERS = _G.DD12_SLIDERS or {}
+    _G.DD12_VALUES = _G.DD12_VALUES or {}
+    local function apply(v)
+        v = math.clamp(v, min, max)
+        local a = (v - min) / (max - min)
+        fill.Size, b.Text = UDim2.new(a, 0, 0, 5), title .. ": " .. v
+        knob.Position = UDim2.new(a, 0, 1, -3)
+        _G.DD12_VALUES[title] = v
+        set(v)
+    end
+    _G.DD12_SLIDERS[title] = apply
     local drag
     local function move(x)
         local a = math.clamp((x - b.AbsolutePosition.X) / b.AbsoluteSize.X, 0, 1)
         local v = math.floor(min + (max - min) * a + 0.5)
         fill.Size, b.Text = UDim2.new(a, 0, 0, 5), title .. ": " .. v
         knob.Position = UDim2.new(a, 0, 1, -3)
+        _G.DD12_VALUES[title] = v
         set(v)
     end
     b.InputBegan:Connect(function(i)
@@ -2292,20 +2304,20 @@ do
     end
 
     local kind, m1, keys = "Blox Fruit", false, {}
-    local head = item("Farm Mastery: Fruit ▼", 300, HEAD)
+    local head = item("Farm Mastery: Fruit ▼", 32, HEAD)
     local rows = {}
     head.Activated:Connect(function()
         for _, r in ipairs(rows) do r.Visible = not r.Visible end
     end)
     for i, v in ipairs({{"Fruit", "Blox Fruit"}, {"Gun", "Gun"}}) do
-        local r = item("   " .. v[1], 300 + i)
+        local r = item("   " .. v[1], 32 + i)
         r.Visible, rows[i] = false, r
         r.Activated:Connect(function()
             kind, head.Text = v[2], "Farm Mastery: " .. v[1] .. " ▼"
             for _, o in ipairs(rows) do o.Visible = false end
         end)
     end
-    local m1Btn = item("Auto M1: OFF", 304)
+    local m1Btn = item("Auto M1: OFF", 36)
     m1Btn.Activated:Connect(function()
         m1 = not m1
         _G.DD12_MST = m1
@@ -2313,13 +2325,13 @@ do
         paint(m1Btn, m1)
     end)
 
-    local skillHead = item("Auto Skill ▼", 305, HEAD)
+    local skillHead = item("Auto Skill ▼", 37, HEAD)
     local skillRows = {}
     skillHead.Activated:Connect(function()
         for _, r in ipairs(skillRows) do r.Visible = not r.Visible end
     end)
     for i, k in ipairs({"Z", "X", "C", "V", "F"}) do
-        local r = item("   Skill " .. k .. ": OFF", 305 + i)
+        local r = item("   Skill " .. k .. ": OFF", 37 + i)
         r.Visible, skillRows[i] = false, r
         r.Activated:Connect(function() -- chọn được nhiều chiêu
             keys[k] = not keys[k]
@@ -2427,4 +2439,79 @@ do
         end)
         redraw(p)
     end
+end
+
+-- ===== SAVE SETTING =====
+do
+    local Http = game:GetService("HttpService")
+    local FILE = "dd12_settings.json"
+    local ACCENT, INK, WHITE = Color3.fromRGB(236, 98, 150), Color3.fromRGB(45, 30, 45), Color3.new(1, 1, 1)
+    local toggles, rows, picks = {}, {}, {}
+
+    for name, p in pairs(pages) do
+        local heads = {}
+        for _, o in ipairs(p:GetChildren()) do
+            if o:IsA("TextButton") and o.Text:find("▼") then table.insert(heads, o) end
+        end
+        for _, o in ipairs(p:GetChildren()) do
+            if o:IsA("TextButton") then
+                local base = o.Text:match("^(.-): O[NF]F?$")
+                if base then
+                    toggles[name .. "|" .. base .. "|" .. o.LayoutOrder] = o
+                elseif o.Text:match("^   ") then -- dòng trong khung chọn
+                    local head -- khung gần nhất phía trên
+                    for _, h in ipairs(heads) do
+                        if h.LayoutOrder <= o.LayoutOrder and (not head or h.LayoutOrder > head.LayoutOrder) then head = h end
+                    end
+                    local group = name .. "|" .. (head and head.LayoutOrder or 0)
+                    local key = group .. "|" .. o.Text
+                    rows[key] = o
+                    o.Activated:Connect(function() picks[group] = key end)
+                end
+            end
+        end
+    end
+
+    local function press(b) -- bấm nút bằng code
+        if getconnections then
+            for _, c in ipairs(getconnections(b.Activated)) do c:Fire() end
+        elseif firesignal then
+            firesignal(b.Activated)
+        end
+    end
+
+    local save = button("Save Setting", {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = 50, BackgroundColor3 = WHITE,
+        TextColor3 = INK, TextSize = 12, Font = Enum.Font.GothamMedium}, pages.Setting)
+    corner(save)
+    save.Activated:Connect(function()
+        local data = {on = {}, picks = picks, sliders = _G.DD12_VALUES or {}}
+        for key, b in pairs(toggles) do
+            if b.Text:sub(-4) == ": ON" then table.insert(data.on, key) end
+        end
+        local ok = writefile and pcall(writefile, FILE, Http:JSONEncode(data))
+        save.Text = ok and "Saved" or "Cannot save"
+        task.wait(2)
+        save.Text = "Save Setting"
+    end)
+
+    task.spawn(function() -- tự nạp sau hiệu ứng mở script
+        if not (isfile and readfile and isfile(FILE)) then return end
+        task.wait(6)
+        local ok, data = pcall(function() return Http:JSONDecode(readfile(FILE)) end)
+        if not ok or not gui.Parent then return end
+        for title, v in pairs(data.sliders or {}) do
+            if _G.DD12_SLIDERS and _G.DD12_SLIDERS[title] then _G.DD12_SLIDERS[title](v) end
+        end
+        for group, key in pairs(data.picks or {}) do
+            if rows[key] then picks[group] = key press(rows[key]) end
+        end
+        task.wait(0.5)
+        for _, key in ipairs(data.on or {}) do
+            local b = toggles[key]
+            if b and b.Text:sub(-5) == ": OFF" then
+                press(b)
+                task.wait(0.2)
+            end
+        end
+    end)
 end
