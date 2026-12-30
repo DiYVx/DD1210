@@ -363,7 +363,7 @@ task.spawn(function()
             local hits = {}
             for _, m in ipairs(workspace.Enemies:GetChildren()) do
                 local r = alive(m)
-                if r and farming and flags["Bring Mob"] and anchor and current
+                if false and anchor and current
                     and clean(m.Name) == current[2] and (r.Position - anchor.Position).Magnitude < 300 then
                     if sethiddenproperty then pcall(sethiddenproperty, plr, "SimulationRadius", math.huge) end
                     r.CFrame, r.CanCollide = anchor, false
@@ -374,7 +374,7 @@ task.spawn(function()
                     table.insert(hits, {m, r})
                 end
             end
-            if (farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT) and hits[1] and char:FindFirstChildOfClass("Tool") then
+            if (farming or _G.DD12_TYR or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT) and hits[1] and char:FindFirstChildOfClass("Tool") then
                 local net = RS.Modules.Net
                 net["RE/RegisterAttack"]:FireServer(0)
                 sendHit(hits[1][2], hits)
@@ -883,10 +883,15 @@ local function ready() -- giãn cách các lần gọi remote
     return true
 end
 
+local locked = {}
 local function fight(name, root, hum, dt)
-    for _, m in ipairs(workspace.Enemies:GetChildren()) do
+    local keep = locked[name]
+    local list = workspace.Enemies:GetChildren()
+    if keep and keep.Parent == workspace.Enemies and alive(keep) then table.insert(list, 1, keep) end
+    for _, m in ipairs(list) do
         local r = alive(m)
         if r and clean(m.Name) == name then
+            locked[name] = m
             if moveTo(root, r.Position + Vector3.new(0, 16, 0), dt) < 14 then
                 useWeapon(plr.Character, hum, r)
                 if plr.Character:FindFirstChildOfClass("Tool") then
@@ -1138,7 +1143,7 @@ SIZE = Vector3.new(75, 75, 75)
 local bossOn, bossQuest = false, false
 Run.Stepped:Connect(function()
     if not gui.Parent then return end
-    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or _G.DD12_MST or false
+    hitbox = farming or bossOn or autoAtk or flags["Fast Attack"] or _G.DD12_TYR or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_EVT or _G.DD12_MST or false
     if not hitbox then if next(saved) then restore() end return end
     for r in pairs(saved) do -- game bật lại va chạm nên phải tắt mỗi khung hình
         local h = r.Parent and r.Parent:FindFirstChildOfClass("Humanoid")
@@ -1760,9 +1765,6 @@ do
     local LIST = {
         {name = "Cake Prince", boss = "Cake Prince", home = V(-2022, 60, -12300), quests = {"CakeQuest1", "CakeQuest2"},
             mobs = {"Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker"}},
-        {name = "Tyrant Of Skies", boss = "Tyrant of the Skies", home = V(-16548, 80, 500),
-            quests = {"TikiQuest1", "TikiQuest2", "TikiQuest3"},
-            mobs = {"Serpent Hunter", "Skull Slayer", "Isle Champion", "Sun-kissed Warrior", "Island Boy", "Isle Outlaw"}},
         {name = "Bone", home = V(-9500, 180, 5800), quests = {"HauntedQuest1", "HauntedQuest2"},
             mobs = {"Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy"}},
     }
@@ -1892,6 +1894,36 @@ do
                 if moveTo(root, pot.Position + V(0, 6, 0), dt) < 10 and not casting then skills(hum) end
                 return
             end
+        end
+        -- Bone: dọn hết từng bãi, không ưu tiên quái nhiệm vụ
+        if chosen.name == "Bone" then
+            if not flags["Bring Mob"] then -- Farm Bone luôn kèm gom quái
+                flags["Bring Mob"] = true
+                for _, b in ipairs(gui:GetDescendants()) do
+                    if b:IsA("TextButton") and b.Text:find("^Bring Mob") then b.Text = "Bring Mob: ON" end
+                end
+            end
+            local group = chosen.mobs[(idx - 1) % #chosen.mobs + 1]
+            status.Text = "Bone: " .. group
+            if fight(group, root, hum, dt) then waited = 0 return end
+            if accept then -- chỉ đi nhận nhiệm vụ khi bãi hiện tại đã hết quái
+                local q = bestQuest()
+                local _, total = progress()
+                if q and total ~= q.total then
+                    if moveTo(root, GIVERS[q.name], dt) < 8 and os.clock() - asked > 2 then
+                        asked = os.clock()
+                        if total then RS.Remotes.CommF_:InvokeServer("AbandonQuest") end
+                        RS.Remotes.CommF_:InvokeServer("StartQuest", q.name, q.id)
+                    end
+                    return
+                end
+            end
+            local spot = findMob(group, root.Position) or chosen.home
+            if moveTo(root, spot + V(0, 15, 0), dt) < 10 then
+                waited += dt
+                if waited > 2 then idx, waited = idx + 1, 0 end -- bãi trống thì sang bãi kế
+            end
+            return
         end
         -- 3. nhiệm vụ
         if accept then
@@ -2240,7 +2272,6 @@ task.spawn(function()
                     if e and e.Transparency < 1 then eyes += 1 end
                 end
                 summon.Text = "Cake Prince: " .. (left and (left .. " mobs left") or "ready / spawned")
-                    .. "\nTyrant: " .. (map and (eyes .. "/4 eyes lit" .. (eyes == 4 and " - break the vases" or "")) or "go to Tiki to check")
             end)
         end
         task.wait(5)
@@ -2495,6 +2526,208 @@ do
         end)
         redraw(p)
     end
+end
+
+-- ===== TYRANT OF SKIES + BRING MOB CHUNG =====
+do
+    local plr = game:GetService("Players").LocalPlayer
+    local Http, VIM = game:GetService("HttpService"), game:GetService("VirtualInputManager")
+    local V = Vector3.new
+    local farm = pages.Farm
+    local function item(text, order, h)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, h or 27), LayoutOrder = order, TextSize = 12, TextWrapped = true,
+            Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(45, 30, 45), BackgroundColor3 = Color3.new(1, 1, 1)}, farm)
+        corner(b)
+        return b
+    end
+    new("TextLabel", {Size = UDim2.new(1, -8, 0, 24), LayoutOrder = 250, BackgroundTransparency = 1, Text = "Tyrant Of Skies",
+        TextSize = 13, Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(236, 98, 150)}, farm)
+    local info = item("Summon status: Sea 3 only", 251, 36)
+
+    local on = {}
+    local function toggle(name, order)
+        local b = item("Tyrant " .. name .. ": OFF", order)
+        b.Activated:Connect(function()
+            on[name] = not on[name]
+            b.Text = "Tyrant " .. name .. (on[name] and ": ON" or ": OFF")
+            _G.DD12_TYR = SEA == 3 and (on["Auto Farm"] or on["Auto Break Bottle"]) or false
+        end)
+    end
+    toggle("Auto Farm", 252)
+    toggle("Accept Quest", 253)
+    toggle("Auto Break Bottle", 254)
+
+    -- vị trí bình do người chơi đánh dấu (lưu lại cho lần sau)
+    local FILE, spots = "dd12_bottles.json", {}
+    if isfile and readfile and isfile(FILE) then
+        pcall(function() spots = Http:JSONDecode(readfile(FILE)) end)
+    end
+    local add = item("Add Bottle Spot (" .. #spots .. ")", 255)
+    local clear = item("Clear Bottle Spots", 256)
+    local function save()
+        add.Text = "Add Bottle Spot (" .. #spots .. ")"
+        if writefile then pcall(writefile, FILE, Http:JSONEncode(spots)) end
+    end
+    add.Activated:Connect(function()
+        local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            local p = root.Position
+            table.insert(spots, {p.X, p.Y, p.Z})
+            save()
+        end
+    end)
+    clear.Activated:Connect(function() table.clear(spots) save() end)
+
+    local BOSS, HOME = "Tyrant of the Skies", V(-16548, 80, 500)
+    local MOBS = {"Serpent Hunter", "Skull Slayer", "Isle Champion", "Sun-kissed Warrior", "Island Boy", "Isle Outlaw"}
+    local function eyes()
+        local map = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("TikiOutpost")
+        if not map then return end
+        local n = 0
+        for i = 1, 4 do
+            local e = map:FindFirstChild("Eye" .. i, true)
+            if e and e.Transparency < 1 then n += 1 end
+        end
+        return n
+    end
+    local function bossModel()
+        for _, box in ipairs({workspace.Enemies, RS}) do
+            local m = box:FindFirstChild(BOSS) or box:FindFirstChild(BOSS .. " [Lv. 2575] [Boss]")
+            if m and alive(m) then return m end
+        end
+    end
+    task.spawn(function()
+        while gui.Parent do
+            if SEA == 3 then
+                pcall(function()
+                    local n = eyes()
+                    info.Text = bossModel() and "Boss spawned!" or (not n and "Go near Tiki to check the eyes")
+                        or (n >= 4 and "Ready: 4/4 eyes lit, break the bottles" or ("Not ready: " .. n .. "/4 eyes lit"))
+                end)
+            end
+            task.wait(2)
+        end
+    end)
+
+    local spot, casting, asked = 1, false, 0
+    local function cast(hum) -- tung Z, X, C bằng mọi vũ khí vào bình
+        casting = true
+        task.spawn(function()
+            for _, t in ipairs(plr.Backpack:GetChildren()) do
+                if not on["Auto Break Bottle"] or bossModel() then break end
+                if t:IsA("Tool") then
+                    hum:EquipTool(t)
+                    for _, k in ipairs({"Z", "X", "C"}) do
+                        VIM:SendKeyEvent(true, Enum.KeyCode[k], false, game)
+                        task.wait(0.2)
+                        VIM:SendKeyEvent(false, Enum.KeyCode[k], false, game)
+                        task.wait(0.7)
+                    end
+                end
+            end
+            spot += 1
+            casting = false
+            _G.DD12_AIM = nil
+        end)
+    end
+
+    local tyrNext = step
+    step = function(dt)
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not ((on["Auto Farm"] or on["Auto Break Bottle"]) and SEA == 3 and root and hum and hum.Health > 0) then
+            return tyrNext(dt)
+        end
+        -- 1. có boss thì đánh boss
+        local boss = bossModel()
+        if boss then
+            status.Text = "Fighting Tyrant"
+            if not fight(clean(boss.Name), root, hum, dt) then
+                moveTo(root, boss.HumanoidRootPart.Position + V(0, 20, 0), dt)
+            end
+            return
+        end
+        -- 2. đủ mắt thì phá bình
+        if on["Auto Break Bottle"] and (eyes() or 0) >= 4 then
+            local p = spots[(spot - 1) % math.max(#spots, 1) + 1]
+            if not p then status.Text = "Stand at each bottle and tap Add Bottle Spot" hold(root) return end
+            local goal = V(p[1], p[2], p[3])
+            status.Text = "Breaking bottle " .. ((spot - 1) % #spots + 1) .. "/" .. #spots
+            if moveTo(root, goal + V(0, 6, 0), dt) < 8 then
+                root.CFrame = CFrame.lookAt(root.Position, goal)
+                _G.DD12_AIM = goal
+                if not casting then cast(hum) end
+            end
+            return
+        end
+        -- 3. farm quái
+        if not on["Auto Farm"] then return tyrNext(dt) end
+        status.Text = "Tyrant: farming mobs (" .. (eyes() or "?") .. "/4 eyes)"
+        if on["Accept Quest"] then
+            local lv, best = plr.Data.Level.Value, nil
+            for _, name in ipairs({"TikiQuest1", "TikiQuest2", "TikiQuest3"}) do
+                for id, q in pairs(Quests[name] or {}) do
+                    local mob, count = next(q.Task)
+                    if count > 1 and q.LevelReq <= lv and (not best or q.LevelReq > best.lv) then
+                        best = {name = name, id = id, lv = q.LevelReq, total = count, mob = mob}
+                    end
+                end
+            end
+            if best then
+                local _, total = progress()
+                if total ~= best.total then
+                    if moveTo(root, GIVERS[best.name], dt) < 8 and os.clock() - asked > 2 then
+                        asked = os.clock()
+                        if total then RS.Remotes.CommF_:InvokeServer("AbandonQuest") end
+                        RS.Remotes.CommF_:InvokeServer("StartQuest", best.name, best.id)
+                    end
+                    return
+                end
+                if fight(best.mob, root, hum, dt) then return end
+            end
+        end
+        for _, mob in ipairs(MOBS) do
+            if fight(mob, root, hum, dt) then return end
+        end
+        moveTo(root, findMob(MOBS[1], root.Position) or HOME, dt)
+    end
+
+    -- Gom quái: chuyển sang tab Combat, chạy với mọi kiểu farm
+    for _, o in ipairs(gui:GetDescendants()) do
+        if o:IsA("TextButton") and o.Text:find("^Bring Mob") then
+            o.Parent, o.LayoutOrder, o.Size = pages.Combat, 10, UDim2.new(1, -8, 0, 27)
+        end
+    end
+    local anchor, kind
+    game:GetService("RunService").Heartbeat:Connect(function()
+        if not gui.Parent then return end
+        local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        local active = farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_TYR or _G.DD12_MST or _G.DD12_EVT
+        if not (flags["Bring Mob"] and active and root) then anchor = nil return end
+        local folder = workspace.Enemies:GetChildren()
+        if not anchor then -- neo vào con đang ở ngay dưới chân
+            local best = 45
+            for _, m in ipairs(folder) do
+                local r = alive(m)
+                local d = r and Vector3.new(r.Position.X - root.Position.X, 0, r.Position.Z - root.Position.Z).Magnitude
+                if d and d < best then anchor, kind, best = r.CFrame, clean(m.Name), d end
+            end
+            if not anchor then return end
+        end
+        local left = false
+        for _, m in ipairs(folder) do
+            local r = alive(m)
+            if r and clean(m.Name) == kind and (r.Position - anchor.Position).Magnitude < 250 then
+                left = true
+                r.CFrame, r.CanCollide = anchor, false
+                r.AssemblyLinearVelocity = Vector3.zero
+                m.Humanoid.WalkSpeed = 0
+            end
+        end
+        if sethiddenproperty then pcall(sethiddenproperty, plr, "SimulationRadius", math.huge) end
+        if not left or (root.Position - anchor.Position).Magnitude > 80 then anchor = nil end
+    end)
 end
 
 -- ===== MASTERY TARGET, ESP PLAYER, NHẶT ĐỒ, ẨN THÔNG BÁO =====
