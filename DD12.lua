@@ -197,6 +197,15 @@ local ENTRANCES = { -- theo PlaceId của từng Sea
 local lastGate = 0
 
 local holder, held = nil, 0
+game:GetService("RunService").Stepped:Connect(function()
+    -- xuyên vật thể trước mỗi bước vật lý, tránh va chạm gây giật
+    local char = holder and holder.Parent and holder.Parent.Parent
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then p.CanCollide = false end
+    end
+    holder.Parent.AssemblyLinearVelocity = Vector3.zero
+end)
 local function hold(root) -- chống trọng lực khi đang bay
     held = os.clock()
     if not holder or holder.Parent ~= root then
@@ -208,7 +217,7 @@ local function hold(root) -- chống trọng lực khi đang bay
 end
 task.spawn(function() -- ngừng bay thì gỡ ra để đi lại bình thường
     while gui.Parent do
-        if holder and os.clock() - held > 0.3 then holder:Destroy() holder = nil end
+        if holder and os.clock() - held > 1.5 then holder:Destroy() holder = nil end
         task.wait(0.2)
     end
     if holder then holder:Destroy() end
@@ -265,7 +274,7 @@ local function moveTo(root, goal, dt)
     end
     local step = aim - root.Position
     if step.Magnitude > 0 then
-        root.CFrame += step.Unit * math.min(step.Magnitude, (_G.DD12_SPEED and _G.DD12_SPEED() or 150) * dt)
+        root.CFrame += step.Unit * math.min(step.Magnitude, (_G.DD12_SPEED and _G.DD12_SPEED() or 150) * math.min(dt, 1 / 30))
     end
     return offset.Magnitude
 end
