@@ -1116,6 +1116,8 @@ local function slider(name, title, min, max, order, set)
     end)
 end
 
+_G.DD12_SLIDER = slider
+
 -- xoá nút cũ không dùng nữa
 for _, o in ipairs(gui:GetDescendants()) do
     if o:IsA("TextButton") and (o.Text:find("^Farm Hitbox") or o.Text:find("^Auto Black Leg")
@@ -1464,11 +1466,31 @@ task.spawn(function()
         for n, p in pairs(pics) do
             p[1].Position = UDim2.new(p[2][1], 0, p[2][2], math.sin(t * 4 + n) * 10)
         end
-        loading.Text = "Loading Script" .. string.rep(".", math.floor(t * 3) % 4)
+        loading.Text = ("Loading Script... %d%%"):format(math.min(100, math.floor(t / 3.5 * 100)))
         Run.RenderStepped:Wait()
     end
+    loading.Text = "Loading Script... 100%"
+    task.wait(0.3)
+    local pos, size = frame.AbsolutePosition, frame.AbsoluteSize
+    local full = gui.AbsoluteSize
+    local flaps = {}
+    for _, c in ipairs({{0, 0}, {1, 0}, {0, 1}, {1, 1}}) do
+        local flap = new("Frame", {BackgroundColor3 = Color3.fromRGB(255, 150, 190), BorderSizePixel = 0, ZIndex = 60,
+            AnchorPoint = Vector2.new(c[1], c[2]), Position = UDim2.fromScale(c[1], c[2]),
+            Size = UDim2.fromOffset(full.X / 2, full.Y / 2)}, gui)
+        table.insert(flaps, flap)
+        TS:Create(flap, TweenInfo.new(0.7, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut), {
+            Position = UDim2.fromOffset(pos.X + c[1] * size.X, pos.Y + c[2] * size.Y),
+            Size = UDim2.fromOffset(size.X / 2, size.Y / 2)}):Play()
+    end
     cover:Destroy()
+    task.wait(0.75)
     frame.Visible = true
+    for _, flap in ipairs(flaps) do
+        TS:Create(flap, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+    end
+    task.wait(0.35)
+    for _, flap in ipairs(flaps) do flap:Destroy() end
 end)
 end
 
@@ -2402,22 +2424,17 @@ do
                 if hits[1] then sendHit(hits[1][2], hits) end
             end
             tool:Activate()
-            -- chạm đúng vị trí quái trên màn hình để game tự ra đòn M1 như bấm tay
-            local point, seen = cam:WorldToViewportPoint(r.Position)
-            local covered = false
-            if frame.Visible then
-                local a, z = frame.AbsolutePosition, frame.AbsolutePosition + frame.AbsoluteSize
-                covered = point.X >= a.X and point.X <= z.X and point.Y >= a.Y and point.Y <= z.Y
-            end
-            if not seen then point = Vector3.new(cam.ViewportSize.X * 0.75, cam.ViewportSize.Y * 0.35, 0) end
-            if not covered and not game:GetService("GuiService").MenuIsOpen then
-                if game:GetService("UserInputService").TouchEnabled then -- cảm ứng: không hiện con trỏ
-                    VIM:SendTouchEvent(7, 0, point.X, point.Y)
-                    task.delay(0.05, function() VIM:SendTouchEvent(7, 2, point.X, point.Y) end)
-                else
-                    VIM:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 0)
-                    VIM:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 0)
-                end
+            -- bấm giữ rồi nhả như người chơi, ở mép trên để không lộ con trỏ
+            if not game:GetService("GuiService").MenuIsOpen then
+                local x = cam.ViewportSize.X / 2
+                local VU = game:GetService("VirtualUser")
+                VU:CaptureController()
+                VU:Button1Down(Vector2.new(x, 1), cam.CFrame)
+                VIM:SendMouseButtonEvent(x, 1, 0, true, game, 0)
+                task.delay(0.1, function()
+                    VU:Button1Up(Vector2.new(x, 1), cam.CFrame)
+                    VIM:SendMouseButtonEvent(x, 1, 0, false, game, 0)
+                end)
             end
         end
 
@@ -2646,65 +2663,154 @@ do
     end)
 end
 
--- ===== COLOR UI =====
+-- ===== COLOR UI + STYLE UI =====
 do
+    local TS, Lighting = game:GetService("TweenService"), game:GetService("Lighting")
+    local plr = game:GetService("Players").LocalPlayer
+    local white, rgb = Color3.new(1, 1, 1), Color3.fromRGB
     local THEMES = {
-        White = {bg = Color3.fromRGB(255, 236, 243), row = Color3.new(1, 1, 1), text = Color3.fromRGB(45, 30, 45), accent = Color3.fromRGB(236, 98, 150)},
-        Black = {bg = Color3.fromRGB(16, 16, 18), row = Color3.fromRGB(40, 40, 46), text = Color3.new(1, 1, 1), accent = Color3.fromRGB(236, 98, 150)},
-        ["Light Pink"] = {bg = Color3.fromRGB(255, 214, 228), row = Color3.fromRGB(255, 242, 247), text = Color3.fromRGB(110, 40, 70), accent = Color3.fromRGB(245, 140, 180)},
-        ["Green Lemon"] = {bg = Color3.fromRGB(150, 205, 70), row = Color3.new(1, 1, 1), text = Color3.fromRGB(35, 60, 15), accent = Color3.fromRGB(80, 140, 25)},
+        White = {bg = rgb(255, 236, 243), row = white, text = rgb(45, 30, 45), accent = rgb(236, 98, 150)},
+        Black = {bg = rgb(16, 16, 18), row = rgb(40, 40, 46), text = white, accent = rgb(236, 98, 150), label = white},
+        ["Green Lemon"] = {bg = rgb(150, 205, 70), row = white, text = rgb(35, 60, 15), accent = rgb(80, 140, 25)},
+        ["Light Pink"] = {bg = rgb(255, 214, 228), row = rgb(255, 242, 247), text = rgb(110, 40, 70), accent = rgb(245, 140, 180)},
+        Pineapple = {bg = rgb(255, 212, 60), row = rgb(255, 248, 210), text = rgb(90, 65, 0), accent = rgb(205, 130, 0)},
     }
-    local theme, sel, side = THEMES.White, nil, nil
+    local GLASS = {bg = rgb(200, 220, 255), row = white, text = white, accent = rgb(90, 170, 255), label = white}
+    local theme, glass, pending, sel, side = THEMES.White, false, false, nil, nil
+    local orig = {}
+
     local function item(text, order)
         local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, TextSize = 12,
             Font = Enum.Font.GothamMedium}, pages.Setting)
         corner(b)
         return b
     end
-    local head, rows = item("Color UI: White ▼", 40), {}
-    head.Activated:Connect(function()
-        for _, r in ipairs(rows) do r.Visible = not r.Visible end
+
+    -- Speed / Jump / Fog
+    local speed, jump, noFog = nil, nil, false
+    local hum0 = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+    local baseSpeed = math.floor(hum0 and hum0.WalkSpeed or 16)
+    local baseJump = math.floor(hum0 and hum0.JumpPower or 50)
+    _G.DD12_SLIDER("Setting", "Speed Change", math.min(baseSpeed, 300), 300, 20, function(v) speed = v end)
+    _G.DD12_SLIDER("Setting", "Jump Change", math.min(baseJump, 200), 200, 21, function(v) jump = v end)
+    local fog = item("Remove Fog: OFF", 22)
+    fog.Activated:Connect(function()
+        noFog = not noFog
+        fog.Text = "Remove Fog: " .. (noFog and "ON" or "OFF")
     end)
-    for i, name in ipairs({"White", "Black", "Green Lemon", "Light Pink"}) do
+    game:GetService("RunService").Heartbeat:Connect(function()
+        if not gui.Parent then return end
+        local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            if speed and speed > baseSpeed then hum.WalkSpeed = speed end
+            if jump and jump > baseJump then hum.UseJumpPower, hum.JumpPower = true, jump end
+        end
+        if noFog then
+            Lighting.FogEnd = 1e9
+            for _, o in ipairs(Lighting:GetDescendants()) do
+                if o:IsA("Atmosphere") then o.Density = 0 end
+            end
+        end
+    end)
+
+    local function paint(o)
+        local t = glass and GLASS or theme
+        if o:IsA("UIStroke") then
+            o.Color = glass and white or t.accent
+        elseif o:IsA("TextButton") or o:IsA("TextLabel") then
+            local text = o.Text
+            local active = o == sel or text:match(": ON$") ~= nil
+            local title = text:find("4MuaAlone") ~= nil
+            if orig[o] == nil then orig[o] = o.BackgroundTransparency end
+            if orig[o] >= 1 then -- chữ tiêu đề nhóm
+                o.TextColor3 = t.label or t.accent
+                return
+            end
+            o.BackgroundTransparency = glass and (active and 0.35 or 0.75) or orig[o]
+            o.BackgroundColor3 = (title or active) and t.accent or t.row
+            o.TextColor3 = (title or active) and white or t.text
+            o.TextStrokeTransparency = glass and 0.6 or 1
+        end
+    end
+    local function applyAll()
+        frame.BackgroundColor3 = (glass and GLASS or theme).bg
+        frame.BackgroundTransparency = glass and 0.6 or 0
+        for _, o in ipairs(frame:GetDescendants()) do paint(o) end
+    end
+
+    local colorHead, colors = item("Color UI: White ▼", 40), {}
+    colorHead.Activated:Connect(function()
+        for _, r in ipairs(colors) do r.Visible = not r.Visible end
+    end)
+    for i, name in ipairs({"White", "Black", "Green Lemon", "Light Pink", "Pineapple"}) do
         local r = item("   " .. name, 40 + i)
-        r.Visible, rows[i] = false, r
+        r.Visible, colors[i] = false, r
         r.Activated:Connect(function()
-            theme, head.Text = THEMES[name], "Color UI: " .. name .. " ▼"
-            for _, o in ipairs(rows) do o.Visible = false end
+            theme, colorHead.Text = THEMES[name], "Color UI: " .. name .. " ▼"
+            for _, o in ipairs(colors) do o.Visible = false end
+            applyAll() -- khi đang Liquid Glass thì màu chỉ có tác dụng lúc về Default
         end)
     end
+
+    local styleHead, styles = item("Style UI: Default ▼", 30), {}
+    styleHead.Activated:Connect(function()
+        for _, r in ipairs(styles) do r.Visible = not r.Visible end
+    end)
+    for i, name in ipairs({"Default", "Liquid Glass Style"}) do
+        local r = item("   " .. name, 30 + i)
+        r.Visible, styles[i] = false, r
+        r.Activated:Connect(function()
+            pending, styleHead.Text = i == 2, "Style UI: " .. name .. " ▼"
+            for _, o in ipairs(styles) do o.Visible = false end
+        end)
+    end
+
+    local shine -- vệt sáng trên mặt kính
+    local function setStyle()
+        glass = pending
+        if shine then shine:Destroy() shine = nil end
+        if glass then
+            shine = new("UIGradient", {Rotation = 60, Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.45, 0.5), NumberSequenceKeypoint.new(1, 0.15)})}, frame)
+        end
+        applyAll()
+    end
+    _G.DD12_APPLY = setStyle
+    local press = item("Press To Change", 33)
+    press.Activated:Connect(setStyle)
 
     for _, o in ipairs(frame:GetDescendants()) do
         if o:IsA("TextButton") and o.Text == "⚔️ Farm" then side, sel = o.Parent, o end
     end
     for _, t in ipairs(side:GetChildren()) do
-        if t:IsA("TextButton") then t.Activated:Connect(function() sel = t end) end
+        if t:IsA("TextButton") then
+            t.Activated:Connect(function() sel = t applyAll() end)
+        end
     end
 
-    local function apply() -- tô lại toàn bộ theo màu đã chọn
-        local white = Color3.new(1, 1, 1)
-        frame.BackgroundColor3 = theme.bg
-        for _, o in ipairs(frame:GetDescendants()) do
-            if o:IsA("UIStroke") then
-                o.Color = theme.accent
-            elseif o:IsA("TextButton") or o:IsA("TextLabel") then
-                local text = o.Text
-                if text:find("4MuaAlone") or o == sel or text:match(": ON$") then
-                    o.BackgroundColor3, o.TextColor3 = theme.accent, white
-                elseif o.BackgroundTransparency >= 1 then
-                    o.TextColor3 = theme == THEMES.White and theme.accent or (theme == THEMES.Black and white or theme.text)
-                else
-                    o.BackgroundColor3, o.TextColor3 = theme.row, theme.text
-                end
+    local function watch(o)
+        if o:IsA("TextButton") or o:IsA("TextLabel") then
+            for _, prop in ipairs({"BackgroundColor3", "TextColor3", "Text"}) do
+                o:GetPropertyChangedSignal(prop):Connect(function() paint(o) end)
             end
         end
     end
-    task.spawn(function()
-        while gui.Parent do
-            apply()
-            task.wait(0.15)
+    for _, o in ipairs(frame:GetDescendants()) do watch(o) end
+
+    -- Liquid Glass: khung chọn rơi xuống từng dòng
+    for _, p in pairs(pages) do
+        for _, o in ipairs(p:GetChildren()) do
+            if o:IsA("TextButton") and o.Text:match("^   ") then
+                o:GetPropertyChangedSignal("Visible"):Connect(function()
+                    if glass and o.Visible then
+                        o.ClipsDescendants, o.Size = true, UDim2.new(1, -8, 0, 0)
+                        TS:Create(o, TweenInfo.new(0.35, Enum.EasingStyle.Back), {Size = UDim2.new(1, -8, 0, 27)}):Play()
+                    end
+                end)
+            end
         end
-    end)
+    end
+    applyAll()
 end
 
 -- ===== SAVE SETTING =====
@@ -2772,6 +2878,7 @@ do
             if rows[key] then picks[group] = key press(rows[key]) end
         end
         task.wait(0.5)
+        if _G.DD12_APPLY then _G.DD12_APPLY() end
         for _, key in ipairs(data.on or {}) do
             local b = toggles[key]
             if b and b.Text:sub(-5) == ": OFF" then
