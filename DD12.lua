@@ -407,11 +407,14 @@ local function useWeapon(char, hum, aim)
         tool.LeftClickRemote:FireServer(dir, 1)
     else
         tool:Activate()
-        local view = workspace.CurrentCamera.ViewportSize
-        local x, y = view.X * 0.8, view.Y * 0.3
-        local vim = game:GetService("VirtualInputManager")
-        vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
-        vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+        -- đang mở menu Roblox thì không bấm giả lập
+        if not game:GetService("GuiService").MenuIsOpen then
+            local view = workspace.CurrentCamera.ViewportSize
+            local x, y = view.X * 0.8, view.Y * 0.3
+            local vim = game:GetService("VirtualInputManager")
+            vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+            vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+        end
     end
 end
 
@@ -1248,8 +1251,26 @@ local water = false
 add("Setting", "Walk On Water: OFF", 2, function(b)
     water = not water
     b.Text = "Walk On Water: " .. (water and "ON" or "OFF")
-    local plane = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("WaterBase-Plane")
-    if plane then plane.Size = Vector3.new(1000, water and 112 or 80, 1000) end
+end)
+
+-- tấm sàn vô hình đi theo nhân vật trên mặt nước
+local floor = Instance.new("Part")
+floor.Name, floor.Size, floor.Anchored, floor.Transparency = "DD12_Floor", Vector3.new(30, 1, 30), true, 1
+task.spawn(function()
+    while gui.Parent do
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local plane = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("WaterBase-Plane")
+        local top = plane and plane.Position.Y + 56 or -2 -- mặt nước ước tính
+        if water and root and root.Position.Y > top then -- ở dưới mặt nước thì không chặn
+            floor.CFrame = CFrame.new(root.Position.X, top - 0.5, root.Position.Z)
+            floor.Parent = workspace
+        else
+            floor.Parent = nil
+        end
+        Run.Heartbeat:Wait()
+    end
+    floor:Destroy()
 end)
 
 -- ===== GIAO DIỆN MỚI =====
