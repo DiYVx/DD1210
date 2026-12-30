@@ -1432,46 +1432,42 @@ end
 -- ===== HIỆU ỨNG KHỞI ĐỘNG (dùng ảnh của bạn) =====
 task.spawn(function()
     frame.Visible = false
-    local function tween(o, t, props) TS:Create(o, TweenInfo.new(t), props):Play() task.wait(t) end
-    local mid = UDim2.fromScale(0.5, 0.5)
-    local d = new("TextLabel", {Text = "D", Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = RED,
-        BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = mid,
-        Size = UDim2.fromOffset(140, 140)}, gui)
-    local imgs = {asset("dd12_goc1.png"), asset("dd12_goc2.png"), asset("dd12_goc3.png"), asset("dd12_goc4.png")}
-    local pals = {}
-    for i = 1, 4 do
-        if imgs[i] then
-            pals[i] = new("ImageLabel", {Image = imgs[i], BackgroundTransparency = 1, ZIndex = 2,
-                AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(70, 70)}, gui)
+    local cover = new("Frame", {Size = UDim2.new(1, 0, 1, 100), Position = UDim2.fromOffset(0, -60),
+        BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 50}, gui)
+    local function text(str, y, size, color)
+        return new("TextLabel", {Text = str, Font = Enum.Font.GothamBlack, TextSize = size, TextColor3 = color,
+            BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, y),
+            Size = UDim2.fromOffset(400, size + 8), ZIndex = 52}, cover)
+    end
+    text("4MuaAlone", -40, 44, Color3.fromRGB(255, 130, 180))
+    text("By DD1210", 2, 18, Color3.new(1, 1, 1))
+    local loading = text("Loading Script...", 40, 14, Color3.new(1, 1, 1))
+    local bar = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 64),
+        Size = UDim2.fromOffset(260, 10), BackgroundColor3 = Color3.fromRGB(50, 50, 55), ZIndex = 52}, cover)
+    local fill = new("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(255, 130, 180), ZIndex = 53}, bar)
+    corner(bar, 5) corner(fill, 5)
+
+    -- ảnh Hello Kitty của bạn, nhấp nhô quanh chữ
+    local pics = {}
+    for i, pos in ipairs({{0.18, 0.25}, {0.82, 0.25}, {0.18, 0.75}, {0.82, 0.75}}) do
+        local image = asset("dd12_goc" .. i .. ".png")
+        if image then
+            pics[i] = {new("ImageLabel", {Image = image, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+                Size = UDim2.fromOffset(80, 80), ZIndex = 51}, cover), pos}
         end
     end
+
+    TS:Create(fill, TweenInfo.new(3.5, Enum.EasingStyle.Linear), {Size = UDim2.fromScale(1, 1)}):Play()
     local t0 = os.clock()
-    while os.clock() - t0 < 3 do -- bay vòng quanh chữ D
-        local a = (os.clock() - t0) * 4
-        for i, p in pairs(pals) do
-            local ang = a + i * math.pi / 2
-            p.Position = UDim2.new(0.5, math.cos(ang) * 110, 0.5, math.sin(ang) * 80)
+    while os.clock() - t0 < 3.6 do
+        local t = os.clock() - t0
+        for n, p in pairs(pics) do
+            p[1].Position = UDim2.new(p[2][1], 0, p[2][2], math.sin(t * 4 + n) * 10)
         end
+        loading.Text = "Loading Script" .. string.rep(".", math.floor(t * 3) % 4)
         Run.RenderStepped:Wait()
     end
-    tween(d, 0.3, {Size = UDim2.fromOffset(4, 140)}) -- xoay ngang
-    tween(d, 0.3, {Size = UDim2.fromOffset(140, 140)})
-    for _, p in pairs(pals) do
-        TS:Create(p, TweenInfo.new(0.4), {Position = mid, Size = UDim2.fromOffset(10, 10)}):Play()
-    end
-    task.wait(0.4)
-    tween(d, 0.3, {Size = UDim2.fromOffset(240, 240), TextTransparency = 1})
-    d:Destroy()
-    for _, p in pairs(pals) do p:Destroy() end
-    local logo = asset("dd12_icon.png")
-    if logo then
-        local img = new("ImageLabel", {Image = logo, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = mid, Size = UDim2.fromOffset(10, 10)}, gui)
-        corner(img, 20)
-        tween(img, 0.5, {Size = UDim2.fromOffset(260, 260)})
-        task.wait(1)
-        img:Destroy()
-    end
+    cover:Destroy()
     frame.Visible = true
 end)
 end
@@ -2399,12 +2395,27 @@ do
                 if hits[1] then sendHit(hits[1][2], hits) end
             end
             tool:Activate()
-            if not game:GetService("GuiService").MenuIsOpen then
-                local x = cam.ViewportSize.X / 2
-                VIM:SendMouseButtonEvent(x, 1, 0, true, game, 0)
-                VIM:SendMouseButtonEvent(x, 1, 0, false, game, 0)
+            -- chạm đúng vị trí quái trên màn hình để game tự ra đòn M1 như bấm tay
+            local point, seen = cam:WorldToViewportPoint(r.Position)
+            local covered = false
+            if frame.Visible then
+                local a, z = frame.AbsolutePosition, frame.AbsolutePosition + frame.AbsoluteSize
+                covered = point.X >= a.X and point.X <= z.X and point.Y >= a.Y and point.Y <= z.Y
+            end
+            if seen and not covered and not game:GetService("GuiService").MenuIsOpen then
+                if game:GetService("UserInputService").TouchEnabled then -- cảm ứng: không hiện con trỏ
+                    VIM:SendTouchEvent(7, 0, point.X, point.Y)
+                    task.delay(0.05, function() VIM:SendTouchEvent(7, 2, point.X, point.Y) end)
+                else
+                    VIM:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 0)
+                    VIM:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 0)
+                end
             end
         end
+
+        local hp = model:FindFirstChildOfClass("Humanoid")
+        status.Text = ("Mastery → %s | HP %d | %s"):format(clean(model.Name), hp and hp.Health or 0,
+            tool:FindFirstChild("LeftClickRemote") and "remote M1" or "tap M1")
 
         if os.clock() - skillAt > 0.8 then
             local list = {}
@@ -2447,6 +2458,66 @@ do
         end)
         redraw(p)
     end
+end
+
+-- ===== COLOR UI =====
+do
+    local THEMES = {
+        White = {bg = Color3.fromRGB(255, 236, 243), row = Color3.new(1, 1, 1), text = Color3.fromRGB(45, 30, 45), accent = Color3.fromRGB(236, 98, 150)},
+        Black = {bg = Color3.fromRGB(16, 16, 18), row = Color3.fromRGB(40, 40, 46), text = Color3.new(1, 1, 1), accent = Color3.fromRGB(236, 98, 150)},
+        ["Green Lemon"] = {bg = Color3.fromRGB(150, 205, 70), row = Color3.new(1, 1, 1), text = Color3.fromRGB(35, 60, 15), accent = Color3.fromRGB(80, 140, 25)},
+    }
+    local theme, sel, side = THEMES.White, nil, nil
+    local function item(text, order)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, TextSize = 12,
+            Font = Enum.Font.GothamMedium}, pages.Setting)
+        corner(b)
+        return b
+    end
+    local head, rows = item("Color UI: White ▼", 40), {}
+    head.Activated:Connect(function()
+        for _, r in ipairs(rows) do r.Visible = not r.Visible end
+    end)
+    for i, name in ipairs({"White", "Black", "Green Lemon"}) do
+        local r = item("   " .. name, 40 + i)
+        r.Visible, rows[i] = false, r
+        r.Activated:Connect(function()
+            theme, head.Text = THEMES[name], "Color UI: " .. name .. " ▼"
+            for _, o in ipairs(rows) do o.Visible = false end
+        end)
+    end
+
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("TextButton") and o.Text == "⚔️ Farm" then side, sel = o.Parent, o end
+    end
+    for _, t in ipairs(side:GetChildren()) do
+        if t:IsA("TextButton") then t.Activated:Connect(function() sel = t end) end
+    end
+
+    local function apply() -- tô lại toàn bộ theo màu đã chọn
+        local white = Color3.new(1, 1, 1)
+        frame.BackgroundColor3 = theme.bg
+        for _, o in ipairs(frame:GetDescendants()) do
+            if o:IsA("UIStroke") then
+                o.Color = theme.accent
+            elseif o:IsA("TextButton") or o:IsA("TextLabel") then
+                local text = o.Text
+                if text:find("4MuaAlone") or o == sel or text:match(": ON$") then
+                    o.BackgroundColor3, o.TextColor3 = theme.accent, white
+                elseif o.BackgroundTransparency >= 1 then
+                    o.TextColor3 = theme == THEMES.White and theme.accent or (theme == THEMES.Black and white or theme.text)
+                else
+                    o.BackgroundColor3, o.TextColor3 = theme.row, theme.text
+                end
+            end
+        end
+    end
+    task.spawn(function()
+        while gui.Parent do
+            apply()
+            task.wait(0.15)
+        end
+    end)
 end
 
 -- ===== SAVE SETTING =====
