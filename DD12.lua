@@ -410,7 +410,7 @@ local function useWeapon(char, hum, aim)
         -- đang mở menu Roblox thì không bấm giả lập
         if not game:GetService("GuiService").MenuIsOpen then
             local view = workspace.CurrentCamera.ViewportSize
-            local x, y = view.X * 0.8, view.Y * 0.3
+            local x, y = view.X - 1, view.Y * 0.5 -- mép phải: con trỏ khuất ngoài màn hình
             local vim = game:GetService("VirtualInputManager")
             vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
             vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
@@ -1246,7 +1246,7 @@ task.spawn(function()
 end)
 
 -- ===== SETTING =====
-slider("Setting", "Speed Tween", 150, 300, 1, function(v) SPEED = v end)
+slider("Setting", "Speed Tween", 150, 350, 1, function(v) SPEED = v end)
 local water = false
 add("Setting", "Walk On Water: OFF", 2, function(b)
     water = not water
@@ -1405,8 +1405,14 @@ do
                 if o:IsA("TextButton") and o.Text == "Auto Farm Boss: ON" then on = true end
             end
             bar.Visible = on
-            bar.Text = "Sea " .. SEA .. " | " .. status.Text
+            local char = game:GetService("Players").LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local p0, t0 = root and root.Position, os.clock()
             task.wait(0.5)
+            -- tốc độ đo thật so với mức đã đặt
+            local real = (p0 and root.Parent) and (root.Position - p0).Magnitude / (os.clock() - t0) or 0
+            local set = _G.DD12_SPEED and _G.DD12_SPEED() or 150
+            bar.Text = ("Sea %d | %s | bay %d/%d"):format(SEA, status.Text, real, set)
         end
     end)
 end
@@ -1447,5 +1453,36 @@ do
     for _, t in ipairs(tabs) do
         t.Activated:Connect(function() mark(t) end)
         if t.Text == "Farm" then mark(t) show("Farm") end
+    end
+end
+
+-- "Điểm mỗi giây" đứng đầu, Auto Melee thứ hai
+pages["Chỉ số"]:FindFirstChildOfClass("UIListLayout").SortOrder = Enum.SortOrder.LayoutOrder
+for _, o in ipairs(pages["Chỉ số"]:GetChildren()) do
+    if o:IsA("TextButton") and o.Text:find("^Auto Melee") then o.LayoutOrder = 0 end
+end
+
+-- ===== KÉO MENU BẰNG THANH TÊN =====
+do
+    local input = game:GetService("UserInputService")
+    frame.Draggable = false -- chỉ kéo bằng thanh tên, tránh kéo nhầm khi chỉnh thanh trượt
+    for _, bar in ipairs(frame:GetChildren()) do
+        if bar:IsA("TextButton") and bar.Text:find("4MuaAlone") then
+            local drag, start, origin
+            bar.InputBegan:Connect(function(i)
+                if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+                    drag, start, origin = i, i.Position, frame.Position
+                end
+            end)
+            input.InputChanged:Connect(function(i)
+                if drag and (i == drag or i.UserInputType == Enum.UserInputType.MouseMovement) then
+                    local d = i.Position - start
+                    frame.Position = origin + UDim2.fromOffset(d.X, d.Y)
+                end
+            end)
+            input.InputEnded:Connect(function(i)
+                if i == drag or i.UserInputType == Enum.UserInputType.MouseButton1 then drag = nil end
+            end)
+        end
     end
 end
