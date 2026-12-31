@@ -279,6 +279,71 @@ local function moveTo(root, goal, dt)
     return offset.Magnitude
 end
 
+do
+    local fly = moveTo
+    local CASTLE = Vector3.new(-5097.9, 316.4, -3142.7)
+    local GATES = {CASTLE, Vector3.new(-12471.2, 374.9, -7551.7), Vector3.new(5661.5, 1013.1, -335)}
+    local locked, try = {}, nil -- locked[cổng] = thời điểm bị từ chối
+    _G.DD12_GATE = "checking..."
+    local helm -- nil: chưa đọc được kho đồ, vẫn thử cổng
+    task.spawn(function()
+        if SEA ~= 3 then return end
+        local ok, inv = pcall(function() return RS.Remotes.CommF_:InvokeServer("getInventory") end)
+        if ok and type(inv) == "table" then
+            helm = false
+            for _, item in pairs(inv) do
+                if type(item) == "table" and tostring(item.Name):find("Valkyrie") then helm = true end
+            end
+            _G.DD12_GATE = helm and "Valkyrie Helm found, portals unlocked" or "no Valkyrie Helm, flying instead"
+        else
+            _G.DD12_GATE = "could not read inventory"
+        end
+    end)
+    moveTo = function(root, goal, dt)
+        if SEA ~= 3 then return fly(root, goal, dt) end
+        local pos = root.Position
+        local direct = (goal - pos).Magnitude
+        if try then -- đang chờ server trả lời bằng cách xem mình có dịch chuyển không
+            hold(root)
+            if (pos - try.from).Magnitude > 500 then
+                _G.DD12_GATE, try = "unlocked", nil
+            elseif os.clock() - try.at > 3 then
+                locked[try.key], try = os.clock(), nil
+                _G.DD12_GATE = "refused (not unlocked or too far)"
+            end
+            return math.huge
+        end
+        for _, p in ipairs(_G.DD12_PORTALS or {}) do -- cổng người dùng đã đi qua
+            local a, b = Vector3.new(p.from[1], p.from[2], p.from[3]), Vector3.new(p.to[1], p.to[2], p.to[3])
+            if (a - pos).Magnitude + (goal - b).Magnitude < direct - 1000 then
+                if fly(root, a, dt) < 4 then
+                    root.CFrame += Vector3.new(math.sin(os.clock() * 8) * 3, 0, math.cos(os.clock() * 8) * 3)
+                end
+                return math.huge
+            end
+        end
+        local gate, best = nil, direct - 2000
+        for n, g in ipairs(helm == false and {} or GATES) do
+            if (goal - g).Magnitude < best then gate, best = n, (goal - g).Magnitude end
+        end
+        if not gate then return fly(root, goal, dt) end
+        local atCastle = (pos - CASTLE).Magnitude < 200
+        local key = gate .. (atCastle and "c" or "r") -- thử từ xa và thử tại Pháo đài là hai lần riêng
+        if not locked[key] or os.clock() - locked[key] > 600 then
+            try = {key = key, from = pos, at = os.clock()}
+            task.spawn(function() RS.Remotes.CommF_:InvokeServer("requestEntrance", GATES[gate]) end)
+            return math.huge
+        end
+        -- bị từ chối từ xa: ghé Pháo đài rồi thử lại, nếu đường đó vẫn ngắn hơn
+        local castleLocked = locked[gate .. "c"] and os.clock() - locked[gate .. "c"] <= 600
+        if not atCastle and not castleLocked and (CASTLE - pos).Magnitude < direct - 2000 then
+            fly(root, CASTLE, dt)
+            return math.huge
+        end
+        return fly(root, goal, dt)
+    end
+end
+
 -- ===== AUTO FARM =====
 local farming, last, lastQuest, current = false, 0, 0, nil
 
@@ -2737,7 +2802,9 @@ do
     local origin = workspace:WaitForChild("_WorldOrigin", 5)
     local places = origin and origin:WaitForChild("Locations", 5)
     for _, o in ipairs(places and places:GetChildren() or {}) do
-        if o:IsA("BasePart") and o.Name ~= "Sea" and not seen[o.Name] then
+        local junk = o.Name:find("%x%x%x%x%x%x%x%x%-%x%x%x%x%-") -- mã ngẫu nhiên
+            or o.Name:match("^Island %d+$") or o.Name:find("^Trial of")
+        if o:IsA("BasePart") and o.Name ~= "Sea" and not junk and not seen[o.Name] then
             seen[o.Name] = true
             table.insert(islands, {name = o.Name, pos = o.Position})
         end
@@ -2778,8 +2845,56 @@ do
     end
 
     -- cổng Sea 3: Pháo đài biển, Dinh thự, Đảo Hydra (phụ nữ)
-    local GATES = SEA == 3 and {V(-5097.9, 316.4, -3142.7), V(-12471.2, 374.9, -7551.7), V(5756.6, 610.4, -282.3)} or {}
+    local GATES = SEA == 3 and {V(-5097.9, 316.4, -3142.7), V(-12471.2, 374.9, -7551.7), V(5661.5, 1013.1, -335)} or {}
     local locked, try = {}, nil
+
+    local Http = game:GetService("HttpService")
+    local FILE, portals, learning, last, lastChar = "dd12_portals.json", {}, false, nil, nil
+    if isfile and readfile and isfile(FILE) then
+        pcall(function() portals = Http:JSONDecode(readfile(FILE)) end)
+    end
+    _G.DD12_PORTALS = portals
+    local gateInfo = item("Castle portals: not checked yet", 180)
+    task.spawn(function()
+        while gui.Parent do
+            gateInfo.Text = "Castle portals: " .. (_G.DD12_GATE or "not checked yet")
+            task.wait(1)
+        end
+    end)
+    local learn = item("Learn Portals: OFF (" .. #portals .. " saved)", 200)
+    learn.Activated:Connect(function()
+        learning, last = not learning, nil
+        learn.Text = "Learn Portals: " .. (learning and "ON" or "OFF") .. " (" .. #portals .. " saved)"
+    end)
+    game:GetService("RunService").Heartbeat:Connect(function()
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not (gui.Parent and learning and root and not on) then last = nil return end
+        local now = root.Position
+        if last and char == lastChar and (now - last).Magnitude > 1500 then -- vừa đi qua cổng
+            table.insert(portals, {from = {last.X, last.Y, last.Z}, to = {now.X, now.Y, now.Z}})
+            if writefile then pcall(writefile, FILE, Http:JSONEncode(portals)) end
+            learn.Text = "Learn Portals: ON (" .. #portals .. " saved)"
+        end
+        last, lastChar = now, char
+    end)
+
+    local function portalFor(pos, goal) -- cổng đã học giúp đường ngắn hơn
+        local best, len = nil, (goal - pos).Magnitude - 1000
+        for _, p in ipairs(portals) do
+            local a, b = V(p.from[1], p.from[2], p.from[3]), V(p.to[1], p.to[2], p.to[3])
+            local d = (a - pos).Magnitude + (goal - b).Magnitude
+            if d < len then best, len = a, d end
+        end
+        return best
+    end
+
+    for i, v in ipairs({{"Sea 1", "TravelMain"}, {"Sea 2", "TravelDressrosa"}, {"Sea 3", "TravelZou"}}) do
+        local b = item("Teleport " .. v[1], i - 10)
+        b.Activated:Connect(function()
+            RS.Remotes.CommF_:InvokeServer(v[2])
+        end)
+    end
 
     local tpNext = step
     step = function(dt)
@@ -2788,25 +2903,6 @@ do
         if not (on and chosen and root) then return tpNext(dt) end
         local goal = landing(chosen)
         status.Text = "Teleport: " .. chosen.name
-        if try then -- đang chờ cổng
-            hold(root)
-            if (root.Position - try.from).Magnitude > 500 then
-                try = nil
-            elseif os.clock() - try.at > 3 then
-                locked[try.gate], try = true, nil -- chưa mở khoá cổng này: bay bộ
-            end
-            return
-        end
-        local gate, best = nil, (goal - root.Position).Magnitude - 2000
-        for i, g in ipairs(GATES) do
-            local d = (goal - g).Magnitude
-            if not locked[i] and d < best then gate, best = i, d end
-        end
-        if gate then
-            try = {gate = gate, from = root.Position, at = os.clock()}
-            task.spawn(function() RS.Remotes.CommF_:InvokeServer("requestEntrance", GATES[gate]) end)
-            return
-        end
         if moveTo(root, goal, dt) < 8 then setOn(false) end
     end
 
