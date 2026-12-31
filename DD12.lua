@@ -3060,7 +3060,28 @@ do
             VIM:SendKeyEvent(down, Enum.KeyCode[key], false, game)
         end
     end
-    local function release() press("W", false) press("A", false) press("D", false) end
+    -- giả lập cần gạt: ghi hướng vào bộ điều khiển của Roblox và ghế lái
+    local controls, drive = nil, nil -- drive = {ga, lái} hoặc nil
+    pcall(function() controls = require(plr.PlayerScripts:WaitForChild("PlayerModule", 5)):GetControls() end)
+    local function apply(x, z)
+        local c = controls and controls.activeController
+        if c then c.moveVector = V(x, 0, z) end
+    end
+    local function release()
+        press("W", false) press("A", false) press("D", false)
+        if drive then drive = nil apply(0, 0) end
+    end
+    local Run = game:GetService("RunService")
+    Run:BindToRenderStep("DD12_Boat", Enum.RenderPriority.Input.Value - 1, function()
+        if drive then apply(drive[2], -drive[1]) end
+    end)
+    Run.Stepped:Connect(function()
+        local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+        local seat = hum and hum.SeatPart
+        if drive and seat and seat:IsA("VehicleSeat") then
+            seat.ThrottleFloat, seat.SteerFloat = drive[1], drive[2]
+        end
+    end)
     local DEALER = V(-16927, 12, 434)
     local tried, angle, skillAt, skill = 0, 0, 0, 0
     local seaNext = step
@@ -3166,8 +3187,10 @@ do
         press("W", true)
         press("A", steer > 0.15)
         press("D", steer < -0.15)
+        drive = {1, steer > 0.15 and -1 or (steer < -0.15 and 1 or 0)} -- -1 là trái, 1 là phải
         lastDrive = os.clock()
-        note.Text = (area == 7 and "Infinite (sea 6)" or "Sea level " .. level) .. " - sailing"
+        note.Text = ("%s - sailing, speed %d"):format(area == 7 and "Infinite (sea 6)" or "Sea level " .. level,
+            seat.AssemblyLinearVelocity.Magnitude)
     end
 
     task.spawn(function() -- tắt chức năng hoặc đi đánh thì nhả phím
