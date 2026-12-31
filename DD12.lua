@@ -3034,10 +3034,21 @@ do
         end
     end
 
+    -- game hàn nhân vật vào ghế bằng Weld riêng, nên SeatPart trống
+    local function seatOf(hum)
+        if not hum then return end
+        if hum.SeatPart then return hum.SeatPart end
+        local root = hum.Parent:FindFirstChild("HumanoidRootPart")
+        for _, j in ipairs(root and root:GetJoints() or {}) do
+            local other = j:IsA("JointInstance") and (j.Part0 == root and j.Part1 or j.Part0)
+            if other and other:IsA("VehicleSeat") then return other end
+        end
+    end
+
     local function myBoat()
         local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
         local folder = workspace:FindFirstChild("Boats")
-        local sp = hum and hum.SeatPart
+        local sp = seatOf(hum)
         if folder and sp and sp:IsDescendantOf(folder) then -- đang ngồi sẵn: dùng luôn ghế đó
             local b = sp
             while b.Parent ~= folder do b = b.Parent end
@@ -3077,8 +3088,8 @@ do
     end)
     Run.Stepped:Connect(function()
         local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-        local seat = hum and hum.SeatPart
-        if drive and seat and seat:IsA("VehicleSeat") then
+        local seat = drive and seatOf(hum)
+        if seat and seat:IsA("VehicleSeat") then
             seat.ThrottleFloat, seat.SteerFloat = drive[1], drive[2]
         end
     end)
@@ -3144,7 +3155,7 @@ do
         end
 
         -- 3. lên ghế lái
-        if hum.SeatPart ~= seat then
+        if seatOf(hum) ~= seat then
             release()
             note.Text = "Boarding your boat (tap the seat if it fails)"
             if moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 and os.clock() - sitAt > 1 then
