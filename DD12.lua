@@ -3038,6 +3038,15 @@ do
     local function seatOf(hum)
         if not hum then return end
         if hum.SeatPart then return hum.SeatPart end
+        local me = hum.Parent:FindFirstChild("HumanoidRootPart")
+        local boats = workspace:FindFirstChild("Boats")
+        if me and boats and (hum.Sit or hum:GetState() == Enum.HumanoidStateType.Seated) then
+            for _, b in ipairs(boats:GetChildren()) do -- đang ngồi sát ghế nào thì là ghế đó
+                for _, d in ipairs(b:GetDescendants()) do
+                    if d:IsA("VehicleSeat") and (d.Position - me.Position).Magnitude < 10 then return d end
+                end
+            end
+        end
         local root = hum.Parent:FindFirstChild("HumanoidRootPart")
         for _, j in ipairs(root and root:GetJoints() or {}) do
             local other = j:IsA("JointInstance") and (j.Part0 == root and j.Part1 or j.Part0)
@@ -3157,8 +3166,8 @@ do
         -- 3. lên ghế lái
         if seatOf(hum) ~= seat then
             release()
-            note.Text = "Boarding your boat (tap the seat if it fails)"
-            if moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 and os.clock() - sitAt > 1 then
+            note.Text = ("v40 Boarding | sit=%s | %d studs from seat"):format(tostring(hum.Sit), (seat.Position - root.Position).Magnitude)
+            if not hum.Sit and moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 and os.clock() - sitAt > 1 then
                 sitAt = os.clock()
                 if holder then holder:Destroy() holder = nil end
                 root.CFrame = seat.CFrame * CFrame.new(0, 1.5, 0)
@@ -3200,7 +3209,7 @@ do
         press("D", steer < -0.15)
         drive = {1, steer > 0.15 and -1 or (steer < -0.15 and 1 or 0)} -- -1 là trái, 1 là phải
         lastDrive = os.clock()
-        note.Text = ("%s - sailing, speed %d"):format(area == 7 and "Infinite (sea 6)" or "Sea level " .. level,
+        note.Text = ("v40 %s - sailing, speed %d"):format(area == 7 and "Infinite (sea 6)" or "Sea level " .. level,
             seat.AssemblyLinearVelocity.Magnitude)
     end
 
