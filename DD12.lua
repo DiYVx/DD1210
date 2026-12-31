@@ -2915,6 +2915,204 @@ do
     tab.Activated:Connect(function() show("Teleport") end)
 end
 
+-- ===== SEA EVENT =====
+do
+    local plr = game:GetService("Players").LocalPlayer
+    local VIM = game:GetService("VirtualInputManager")
+    local V = Vector3.new
+    local page = new("ScrollingFrame", {Position = UDim2.fromOffset(124, 45), Size = UDim2.new(1, -132, 1, -52),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, frame)
+    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+    pages["Sea Event"] = page
+    local function item(text, order, parent)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, TextSize = 12,
+            Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(45, 30, 45), BackgroundColor3 = Color3.new(1, 1, 1)}, parent or page)
+        corner(b)
+        return b
+    end
+    local function dropdown(title, order, list, pick)
+        local head, rows = item(title .. " ▼", order), {}
+        head.Activated:Connect(function()
+            for _, r in ipairs(rows) do r.Visible = not r.Visible end
+        end)
+        for i, v in ipairs(list) do
+            local r = item("   " .. v[1], order + i)
+            r.Visible, rows[i] = false, r
+            r.Activated:Connect(function()
+                head.Text = v[1] .. " ▼"
+                for _, o in ipairs(rows) do o.Visible = false end
+                pick(v[2])
+            end)
+        end
+    end
+    local function toggle(name, order, fn)
+        local b, on = item(name .. ": OFF", order), false
+        b.Activated:Connect(function()
+            on = not on
+            b.Text = name .. (on and ": ON" or ": OFF")
+            fn(on)
+        end)
+    end
+
+    local boatName, autoBoat, area, sail, hunting = nil, false, nil, false, {}
+    local boats = {}
+    for _, v in ipairs({{"Dinghy", "Dinghy"}, {"Pirate Sloop", "PirateSloop"}, {"Pirate Brigade", "PirateBrigade"},
+        {"Pirate Grand Brigade", "PirateGrandBrigade"}, {"Marine Sloop", "MarineSloop"}, {"Marine Brigade", "MarineBrigade"},
+        {"Marine Grand Brigade", "MarineGrandBrigade"}, {"Guardian", "Guardian"}, {"Lantern", "Lantern"},
+        {"Sentinel", "Sentinel"}, {"Sleigh", "Sleigh"}, {"Beast Hunter", "Beast Hunter"}, {"Swan Ship (gamepass)", "Swan"},
+        {"Speedboat (gamepass)", "PirateSpeedboat"}}) do table.insert(boats, v) end
+    dropdown("Choose Your Boat", 10, boats, function(v) boatName = v end)
+    toggle("Auto Buy Boat", 40, function(v) autoBoat = v end)
+    dropdown("Choose Sea Area", 50, {{"Sea Level 1", 1}, {"Sea Level 2", 2}, {"Sea Level 3", 3}, {"Sea Level 4", 4},
+        {"Sea Level 5", 5}, {"Sea Level 6", 6}, {"Infinite", 7}}, function(v) area = v end)
+    toggle("Go To Sea Area", 60, function(v) sail = v end)
+
+    local heads = {}
+    local ehead = item("Choose Sea Event ▼", 70)
+    ehead.Activated:Connect(function()
+        for _, r in ipairs(heads) do r.Visible = not r.Visible end
+    end)
+    for i, name in ipairs({"Sea Beast", "Shark", "Terrorshark", "Piranha", "Fish Crew Member", "Ghost Ship", "Pirate Ship"}) do
+        local r = item("   " .. name .. ": OFF", 70 + i) -- chọn được nhiều loại
+        r.Visible, heads[i] = false, r
+        r.Activated:Connect(function()
+            hunting[name] = not hunting[name]
+            r.Text = "   " .. name .. (hunting[name] and ": ON" or ": OFF")
+        end)
+    end
+    local note = item("Sea Event: Sea 3 only", 90)
+
+    local function kind(m)
+        local n = clean(m.Name)
+        if n == "Shark" or n == "Terrorshark" or n == "Piranha" or n == "Fish Crew Member" then return n end
+        if n:find("Ghost") or n:find("FishBoat") then return "Ghost Ship" end
+        if n:find("Brigade") then return "Pirate Ship" end
+    end
+    local function alivePart(m)
+        local h, v = m:FindFirstChildOfClass("Humanoid"), m:FindFirstChild("Health")
+        local hp = h and h.Health or (v and v:IsA("ValueBase") and v.Value) or 0
+        if hp > 0 then
+            return m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart", true)
+        end
+    end
+    local function findEvent(pos)
+        local beasts = workspace:FindFirstChild("SeaBeasts")
+        if hunting["Sea Beast"] then
+            for _, m in ipairs(beasts and beasts:GetChildren() or {}) do
+                local p = alivePart(m)
+                if p and (p.Position - pos).Magnitude < 3000 then return m, p, "Sea Beast" end
+            end
+        end
+        for _, m in ipairs(workspace.Enemies:GetChildren()) do
+            local k = kind(m)
+            local p = k and hunting[k] and alivePart(m)
+            if p and (p.Position - pos).Magnitude < 3000 then return m, p, k end
+        end
+    end
+
+    local function myBoat()
+        local folder = workspace:FindFirstChild("Boats")
+        for _, b in ipairs(folder and folder:GetChildren() or {}) do
+            local o = b:FindFirstChild("Owner")
+            local v = o and tostring(o.Value) or tostring(b:GetAttribute("Owner"))
+            if v == plr.Name then return b, b:FindFirstChildWhichIsA("VehicleSeat", true) end
+        end
+    end
+
+    local DEALER = V(-16927, 12, 434)
+    local tried, angle, skillAt, skill = 0, 0, 0, 0
+    local seaNext = step
+    step = function(dt)
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local anyHunt = false
+        for _, v in pairs(hunting) do anyHunt = anyHunt or v end
+        if not ((autoBoat or sail) and SEA == 3 and root and hum and hum.Health > 0) then return seaNext(dt) end
+
+        -- 1. có sự kiện đã chọn: rời thuyền, bay đến đánh
+        if anyHunt then
+            local m, p, k = findEvent(root.Position)
+            if m then
+                hum.Sit = false
+                status.Text, note.Text = "Fighting " .. k, "Fighting " .. k
+                local goal = V(p.Position.X, math.max(p.Position.Y, 0) + 35, p.Position.Z)
+                if moveTo(root, goal, dt) < 20 then
+                    _G.DD12_AIM = p.Position
+                    root.CFrame = CFrame.lookAt(root.Position, p.Position)
+                    useWeapon(char, hum, p) -- vũ khí chọn ở tab Farm
+                    if m:FindFirstChildOfClass("Humanoid") then
+                        RS.Modules.Net["RE/RegisterAttack"]:FireServer(0)
+                        sendHit(p, {{m, p}})
+                    end
+                    if os.clock() - skillAt > 0.8 then
+                        skillAt, skill = os.clock(), skill % 3 + 1
+                        local code = Enum.KeyCode[({"Z", "X", "C"})[skill]]
+                        VIM:SendKeyEvent(true, code, false, game)
+                        task.delay(0.15, function() VIM:SendKeyEvent(false, code, false, game) end)
+                    end
+                end
+                return
+            end
+            _G.DD12_AIM = nil
+        end
+
+        -- 2. chưa có thuyền của mình: đến người bán mua
+        local boat, seat = myBoat()
+        if not boat then
+            if not autoBoat then note.Text = "No boat of yours, enable Auto Buy Boat" return seaNext(dt) end
+            if not boatName then note.Text = "Choose a boat first" return seaNext(dt) end
+            note.Text = "Going to the boat dealer at Tiki"
+            if moveTo(root, DEALER, dt) < 10 and os.clock() - tried > 5 then
+                tried = os.clock()
+                local res = RS.Remotes.CommF_:InvokeServer("BuyBoat", boatName) -- thuyền không sở hữu sẽ bị từ chối
+                task.wait(2)
+                if not myBoat() then
+                    note.Text = "Cannot buy " .. boatName .. " (" .. tostring(res) .. ")"
+                    autoBoat = false
+                end
+            end
+            return
+        end
+        if not seat then note.Text = "No driver seat found" return end
+
+        -- 3. lên ghế lái
+        if seat.Occupant ~= hum then
+            note.Text = "Boarding your boat"
+            if moveTo(root, seat.Position + V(0, 3, 0), dt) < 8 then seat:Sit(hum) end
+            return
+        end
+
+        -- 4. lái: tắt va chạm của thuyền để đi xuyên qua đá
+        for _, part in ipairs(boat:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanCollide = false end
+        end
+        local level = math.min(area or 1, 6)
+        local centre = V(-21000 - (level - 1) * 4500, seat.Position.Y, 400) -- toạ độ vùng biển ước tính
+        local goal = centre
+        if Vector3.new(seat.Position.X - centre.X, 0, seat.Position.Z - centre.Z).Magnitude < 900 then
+            angle += dt * 0.2
+            goal = centre + V(math.cos(angle) * 700, 0, math.sin(angle) * 700) -- chạy vòng quanh vùng
+        end
+        local d = V(goal.X - seat.Position.X, 0, goal.Z - seat.Position.Z)
+        if d.Magnitude > 5 then
+            local at = seat.Position + d.Unit * math.min(d.Magnitude, 150 * math.min(dt, 1 / 30))
+            seat.CFrame = CFrame.lookAt(at, at + d.Unit)
+            seat.AssemblyLinearVelocity = Vector3.zero
+        end
+        note.Text = (area == 7 and "Infinite (sea 6)" or "Sea level " .. level) .. (sail and " - sailing" or " - out at sea")
+    end
+
+    local side
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("TextButton") and o.Text == "⚔️ Farm" then side = o.Parent end
+    end
+    local tab = item("⛵ Sea Event", 3, side)
+    tab.Size, tab.TextXAlignment = UDim2.new(1, 0, 0, 27), Enum.TextXAlignment.Left
+    tab.Activated:Connect(function() show("Sea Event") end)
+end
+
 -- ===== MASTERY TARGET, ESP PLAYER, NHẶT ĐỒ, ẨN THÔNG BÁO =====
 do
     local Players = game:GetService("Players")
