@@ -3053,6 +3053,14 @@ do
         end
     end
 
+    local held, lastDrive, sitAt = {}, 0, 0
+    local function press(key, down)
+        if (held[key] or false) ~= down then
+            held[key] = down
+            VIM:SendKeyEvent(down, Enum.KeyCode[key], false, game)
+        end
+    end
+    local function release() press("W", false) press("A", false) press("D", false) end
     local DEALER = V(-16927, 12, 434)
     local tried, angle, skillAt, skill = 0, 0, 0, 0
     local seaNext = step
@@ -3116,37 +3124,59 @@ do
 
         -- 3. lên ghế lái
         if hum.SeatPart ~= seat then
-            note.Text = "Boarding your boat"
-            if moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 then
+            release()
+            note.Text = "Boarding your boat (tap the seat if it fails)"
+            if moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 and os.clock() - sitAt > 1 then
+                sitAt = os.clock()
                 if holder then holder:Destroy() holder = nil end
-                root.CFrame = seat.CFrame + V(0, 2, 0)
+                root.CFrame = seat.CFrame * CFrame.new(0, 1.5, 0)
+                if firetouchinterest then -- chạm ghế để game tự cho ngồi
+                    firetouchinterest(root, seat, 0)
+                    firetouchinterest(root, seat, 1)
+                end
                 seat:Sit(hum)
             end
             return
         end
-        if holder then holder:Destroy() holder = nil end -- lực giữ khi bay sẽ ghìm cả thuyền
+        if holder then holder:Destroy() holder = nil end
 
-        -- 4. lái: tắt va chạm của thuyền để đi xuyên qua đá
-        for _, part in ipairs(boat:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanCollide = false end
-        end
+        -- 4. lái: giữ phím W/A/D, không dịch chuyển thuyền nên không bị hất ra
         local level = math.min(area or 1, 6)
         local centre = V(-21000 - (level - 1) * 4500, seat.Position.Y, 400) -- toạ độ vùng biển ước tính
         local goal = centre
         if Vector3.new(seat.Position.X - centre.X, 0, seat.Position.Z - centre.Z).Magnitude < 900 then
-            angle += dt * 0.2
-            goal = centre + V(math.cos(angle) * 700, 0, math.sin(angle) * 700) -- chạy vòng quanh vùng
+            angle += dt * 0.1
+            goal = centre + V(math.cos(angle) * 700, 0, math.sin(angle) * 700)
         end
-        local d = V(goal.X - seat.Position.X, 0, goal.Z - seat.Position.Z)
-        if d.Magnitude > 5 then
-            local at = seat.Position + d.Unit * math.min(d.Magnitude, 150 * math.min(dt, 1 / 30))
-            local offset = seat.CFrame:ToObjectSpace(boat:GetPivot())
-            boat:PivotTo(CFrame.lookAt(at, at + d.Unit) * offset) -- dời cả thuyền, quay mũi về đích
-            if seat:IsA("VehicleSeat") then seat.Throttle = 1 end
-            seat.AssemblyLinearVelocity = d.Unit * 60
+        local d = V(goal.X - seat.Position.X, 0, goal.Z - seat.Position.Z).Unit
+        local look = V(seat.CFrame.LookVector.X, 0, seat.CFrame.LookVector.Z).Unit
+
+        -- né đá: dò phía trước, bị chắn thì bẻ sang bên trống
+        local params = RaycastParams.new()
+        params.FilterType, params.IgnoreWater = Enum.RaycastFilterType.Exclude, true
+        params.FilterDescendantsInstances = {boat, char}
+        params.RespectCanCollide = true
+        local function blocked(turn)
+            local dir = CFrame.Angles(0, math.rad(turn), 0):VectorToWorldSpace(look)
+            return workspace:Raycast(seat.Position + V(0, 2, 0), dir * 160, params) ~= nil
         end
-        note.Text = (area == 7 and "Infinite (sea 6)" or "Sea level " .. level) .. (sail and " - sailing" or " - out at sea")
+        local steer = look:Cross(d).Y -- dương: đích ở bên trái
+        if look:Dot(d) < 0 and math.abs(steer) < 0.15 then steer = 1 end
+        if blocked(0) then steer = blocked(35) and -1 or 1 end
+        press("W", true)
+        press("A", steer > 0.15)
+        press("D", steer < -0.15)
+        lastDrive = os.clock()
+        note.Text = (area == 7 and "Infinite (sea 6)" or "Sea level " .. level) .. " - sailing"
     end
+
+    task.spawn(function() -- tắt chức năng hoặc đi đánh thì nhả phím
+        while gui.Parent do
+            if os.clock() - lastDrive > 0.3 then release() end
+            task.wait(0.2)
+        end
+        release()
+    end)
 
     local side
     for _, o in ipairs(frame:GetDescendants()) do
@@ -3163,15 +3193,49 @@ do
     local plr, CS = Players.LocalPlayer, game:GetService("CollectionService")
     local V = Vector3.new
 
-    -- ghim chiêu: khi game hỏi vị trí chuột thì trả về vị trí quái
+    -- aim ngầm: chỉ tác động khi đang farm mastery / đánh sự kiện biển
     if hookmetamethod and checkcaller then
-        local mouse, old = plr:GetMouse(), nil
-        old = hookmetamethod(game, "__index", function(obj, key)
-            if _G.DD12_AIM and obj == mouse and not checkcaller() then
-                if key == "Hit" then return CFrame.new(_G.DD12_AIM) end
+        local mouse = plr:GetMouse()
+        local oldIndex
+        oldIndex = hookmetamethod(game, "__index", function(obj, key)
+            local aim = _G.DD12_AIM
+            if aim and obj == mouse and not checkcaller() then
+                if key == "Hit" then return CFrame.new(aim) end
             end
-            return old(obj, key)
+            return oldIndex(obj, key)
         end)
+        local oldCall
+        oldCall = hookmetamethod(game, "__namecall", function(obj, ...)
+            local aim = _G.DD12_AIM
+            if aim and not checkcaller() and typeof(obj) == "Instance" then
+                local method = getnamecallmethod()
+                if method == "ScreenPointToRay" or method == "ViewportPointToRay" then
+                    local from = workspace.CurrentCamera.CFrame.Position
+                    return Ray.new(from, (aim - from).Unit)
+                end
+                local char = plr.Character
+                if (method == "FireServer" or method == "InvokeServer") and char
+                    and (obj:IsDescendantOf(char) or obj.Name:find("ShootGun")) then
+                    local args = table.pack(...)
+                    for n = 1, args.n do
+                        local v = args[n]
+                        if typeof(v) == "Vector3" then
+                            -- vectơ ngắn là hướng, dài là vị trí
+                            local root = char:FindFirstChild("HumanoidRootPart")
+                            args[n] = v.Magnitude <= 1.5 and root and (aim - root.Position).Unit or aim
+                        elseif typeof(v) == "CFrame" then
+                            args[n] = CFrame.new(aim)
+                        end
+                    end
+                    setnamecallmethod(method)
+                    return oldCall(obj, table.unpack(args, 1, args.n))
+                end
+                setnamecallmethod(method)
+            end
+            return oldCall(obj, ...)
+        end)
+    else
+        warn("DD12: executor không hỗ trợ hookmetamethod, không aim được")
     end
 
     local function item(page, text, order)
