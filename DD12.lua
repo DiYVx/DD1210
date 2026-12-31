@@ -406,6 +406,23 @@ for _, name in ipairs({"Bring Mob", "Fast Attack", "Auto Haki", "Auto Melee Stat
     end)
 end
 
+do
+    local UIS, touches, lastClick = game:GetService("UserInputService"), {}, 0
+    UIS.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch then touches[i] = true end
+    end)
+    UIS.InputEnded:Connect(function(i) touches[i] = nil end)
+    _G.DD12_CLICK = function()
+        if next(touches) or os.clock() - lastClick < 0.15 or game:GetService("GuiService").MenuIsOpen then return end
+        lastClick = os.clock()
+        UIS.MouseIconEnabled = false
+        local vim = game:GetService("VirtualInputManager")
+        local x = workspace.CurrentCamera.ViewportSize.X - 1 -- góc trên phải, ngoài tầm nhìn
+        vim:SendMouseButtonEvent(x, 1, 0, true, game, 0)
+        task.delay(0.05, function() vim:SendMouseButtonEvent(x, 1, 0, false, game, 0) end)
+    end
+end
+
 local function sendHit(part, hits)
     local send = getrenv and getrenv()._G.SendHitsToServer
     if send then
@@ -492,6 +509,7 @@ local function useWeapon(char, hum, aim)
         tool.LeftClickRemote:FireServer(dir, 1)
     else
         tool:Activate()
+        _G.DD12_CLICK()
     end
 end
 
@@ -631,6 +649,7 @@ task.spawn(function()
             end
             if not hits[1] then return end
             tool:Activate()
+            _G.DD12_CLICK()
             local net = RS.Modules.Net
             net["RE/RegisterAttack"]:FireServer(0)
             sendHit(hits[1][2], hits)
@@ -2281,6 +2300,10 @@ step = function(dt)
             _G.DD12_EVT, status.Text = true, "Event: " .. m.Name
             if moveTo(root, r.Position + V(0, m.Name == "Core" and 4 or 16, 0), dt) < 14 then
                 useWeapon(char, hum, r)
+                if char:FindFirstChildOfClass("Tool") then
+                    RS.Modules.Net["RE/RegisterAttack"]:FireServer(0)
+                    sendHit(r, {{m, r}})
+                end
             end
             return
         end
@@ -3012,11 +3035,21 @@ do
     end
 
     local function myBoat()
+        local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
         local folder = workspace:FindFirstChild("Boats")
+        local sp = hum and hum.SeatPart
+        if folder and sp and sp:IsDescendantOf(folder) then -- đang ngồi sẵn: dùng luôn ghế đó
+            local b = sp
+            while b.Parent ~= folder do b = b.Parent end
+            return b, sp
+        end
         for _, b in ipairs(folder and folder:GetChildren() or {}) do
             local o = b:FindFirstChild("Owner")
             local v = o and tostring(o.Value) or tostring(b:GetAttribute("Owner"))
-            if v == plr.Name then return b, b:FindFirstChildWhichIsA("VehicleSeat", true) end
+            if v == plr.Name then
+                local seat = b:FindFirstChildWhichIsA("VehicleSeat", true) or b:FindFirstChild("VehicleSeat", true)
+                return b, seat
+            end
         end
     end
 
@@ -3075,14 +3108,23 @@ do
             end
             return
         end
-        if not seat then note.Text = "No driver seat found" return end
-
-        -- 3. lên ghế lái
-        if seat.Occupant ~= hum then
-            note.Text = "Boarding your boat"
-            if moveTo(root, seat.Position + V(0, 3, 0), dt) < 8 then seat:Sit(hum) end
+        if not seat then -- thuyền ở xa chưa tải hết: bay lại gần
+            note.Text = "Flying to your boat"
+            moveTo(root, boat:GetPivot().Position + V(0, 10, 0), dt)
             return
         end
+
+        -- 3. lên ghế lái
+        if hum.SeatPart ~= seat then
+            note.Text = "Boarding your boat"
+            if moveTo(root, seat.Position + V(0, 4, 0), dt) < 8 then
+                if holder then holder:Destroy() holder = nil end
+                root.CFrame = seat.CFrame + V(0, 2, 0)
+                seat:Sit(hum)
+            end
+            return
+        end
+        if holder then holder:Destroy() holder = nil end -- lực giữ khi bay sẽ ghìm cả thuyền
 
         -- 4. lái: tắt va chạm của thuyền để đi xuyên qua đá
         for _, part in ipairs(boat:GetDescendants()) do
@@ -3098,8 +3140,10 @@ do
         local d = V(goal.X - seat.Position.X, 0, goal.Z - seat.Position.Z)
         if d.Magnitude > 5 then
             local at = seat.Position + d.Unit * math.min(d.Magnitude, 150 * math.min(dt, 1 / 30))
-            seat.CFrame = CFrame.lookAt(at, at + d.Unit)
-            seat.AssemblyLinearVelocity = Vector3.zero
+            local offset = seat.CFrame:ToObjectSpace(boat:GetPivot())
+            boat:PivotTo(CFrame.lookAt(at, at + d.Unit) * offset) -- dời cả thuyền, quay mũi về đích
+            if seat:IsA("VehicleSeat") then seat.Throttle = 1 end
+            seat.AssemblyLinearVelocity = d.Unit * 60
         end
         note.Text = (area == 7 and "Infinite (sea 6)" or "Sea level " .. level) .. (sail and " - sailing" or " - out at sea")
     end
