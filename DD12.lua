@@ -427,14 +427,6 @@ local function useWeapon(char, hum, aim)
         tool.LeftClickRemote:FireServer(dir, 1)
     else
         tool:Activate()
-        -- đang mở menu Roblox thì không bấm giả lập
-        if not game:GetService("GuiService").MenuIsOpen then
-            local view = workspace.CurrentCamera.ViewportSize
-            local x, y = view.X / 2, 1 -- sát mép trên, giữa màn hình
-            local vim = game:GetService("VirtualInputManager")
-            vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
-            vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
-        end
     end
 end
 
@@ -1897,12 +1889,6 @@ do
         end
         -- Bone: dọn hết từng bãi, không ưu tiên quái nhiệm vụ
         if chosen.name == "Bone" then
-            if not flags["Bring Mob"] then -- Farm Bone luôn kèm gom quái
-                flags["Bring Mob"] = true
-                for _, b in ipairs(gui:GetDescendants()) do
-                    if b:IsA("TextButton") and b.Text:find("^Bring Mob") then b.Text = "Bring Mob: ON" end
-                end
-            end
             local group = chosen.mobs[(idx - 1) % #chosen.mobs + 1]
             status.Text = "Bone: " .. group
             if fight(group, root, hum, dt) then waited = 0 return end
@@ -2473,10 +2459,8 @@ do
                 VIM:SendKeyEvent(false, Enum.KeyCode.F15, false, game)
                 VU:CaptureController()
                 VU:Button1Down(Vector2.new(x, 1), cam.CFrame)
-                VIM:SendMouseButtonEvent(x, 1, 0, true, game, 0)
                 task.delay(0.1, function()
                     VU:Button1Up(Vector2.new(x, 1), cam.CFrame)
-                    VIM:SendMouseButtonEvent(x, 1, 0, false, game, 0)
                 end)
             end
         end
@@ -2718,7 +2702,9 @@ do
         local left = false
         for _, m in ipairs(folder) do
             local r = alive(m)
-            if r and clean(m.Name) == kind and (r.Position - anchor.Position).Magnitude < 250 then
+            -- kéo con không thuộc quyền máy mình sẽ tạo "bóng" không đánh được
+            if r and clean(m.Name) == kind and (r.Position - anchor.Position).Magnitude < 150
+                and isnetworkowner and isnetworkowner(r) then
                 left = true
                 r.CFrame, r.CanCollide = anchor, false
                 r.AssemblyLinearVelocity = Vector3.zero
@@ -2728,6 +2714,109 @@ do
         if sethiddenproperty then pcall(sethiddenproperty, plr, "SimulationRadius", math.huge) end
         if not left or (root.Position - anchor.Position).Magnitude > 80 then anchor = nil end
     end)
+end
+
+-- ===== TELEPORT ISLAND =====
+do
+    local plr = game:GetService("Players").LocalPlayer
+    local V = Vector3.new
+    local page = new("ScrollingFrame", {Position = UDim2.fromOffset(124, 45), Size = UDim2.new(1, -132, 1, -52),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ScrollBarThickness = 3,
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new()}, frame)
+    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+    pages["Teleport"] = page
+    local function item(text, order, parent)
+        local b = button(text, {Size = UDim2.new(1, -8, 0, 27), LayoutOrder = order, TextSize = 12,
+            Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(45, 30, 45), BackgroundColor3 = Color3.new(1, 1, 1)}, parent or page)
+        corner(b)
+        return b
+    end
+
+    -- đảo đọc từ dữ liệu game của Sea hiện tại
+    local islands, seen = {}, {}
+    local origin = workspace:WaitForChild("_WorldOrigin", 5)
+    local places = origin and origin:WaitForChild("Locations", 5)
+    for _, o in ipairs(places and places:GetChildren() or {}) do
+        if o:IsA("BasePart") and o.Name ~= "Sea" and not seen[o.Name] then
+            seen[o.Name] = true
+            table.insert(islands, {name = o.Name, pos = o.Position})
+        end
+    end
+    table.sort(islands, function(a, b) return a.name < b.name end)
+
+    local chosen, on, rows = nil, false, {}
+    local head = item("Teleport Island (Sea " .. SEA .. ") ▼", 1)
+    head.Activated:Connect(function()
+        for _, r in ipairs(rows) do r.Visible = not r.Visible end
+    end)
+    local go = item("Teleport To Island: OFF", 2)
+    go.Visible = false
+    local function setOn(v)
+        on = v
+        go.Text = "Teleport To Island: " .. (v and "ON" or "OFF")
+    end
+    go.Activated:Connect(function() setOn(not on) end)
+    for i, isl in ipairs(islands) do
+        local r = item("   " .. isl.name, 2 + i)
+        r.Visible, rows[i] = false, r
+        r.Activated:Connect(function()
+            chosen, head.Text, go.Visible = isl, isl.name .. " ▼", true
+            setOn(false)
+            for _, o in ipairs(rows) do o.Visible = false end
+        end)
+    end
+
+    local function landing(isl) -- điểm hồi sinh gần giữa đảo nhất
+        local best, dist = isl.pos + V(0, 40, 0), 1200
+        local spawns = origin and origin:FindFirstChild("PlayerSpawns")
+        for _, o in ipairs(spawns and spawns:GetDescendants() or {}) do
+            if o:IsA("BasePart") and (o.Position - isl.pos).Magnitude < dist then
+                best, dist = o.Position + V(0, 8, 0), (o.Position - isl.pos).Magnitude
+            end
+        end
+        return best
+    end
+
+    -- cổng Sea 3: Pháo đài biển, Dinh thự, Đảo Hydra (phụ nữ)
+    local GATES = SEA == 3 and {V(-5097.9, 316.4, -3142.7), V(-12471.2, 374.9, -7551.7), V(5756.6, 610.4, -282.3)} or {}
+    local locked, try = {}, nil
+
+    local tpNext = step
+    step = function(dt)
+        local char = plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not (on and chosen and root) then return tpNext(dt) end
+        local goal = landing(chosen)
+        status.Text = "Teleport: " .. chosen.name
+        if try then -- đang chờ cổng
+            hold(root)
+            if (root.Position - try.from).Magnitude > 500 then
+                try = nil
+            elseif os.clock() - try.at > 3 then
+                locked[try.gate], try = true, nil -- chưa mở khoá cổng này: bay bộ
+            end
+            return
+        end
+        local gate, best = nil, (goal - root.Position).Magnitude - 2000
+        for i, g in ipairs(GATES) do
+            local d = (goal - g).Magnitude
+            if not locked[i] and d < best then gate, best = i, d end
+        end
+        if gate then
+            try = {gate = gate, from = root.Position, at = os.clock()}
+            task.spawn(function() RS.Remotes.CommF_:InvokeServer("requestEntrance", GATES[gate]) end)
+            return
+        end
+        if moveTo(root, goal, dt) < 8 then setOn(false) end
+    end
+
+    local side
+    for _, o in ipairs(frame:GetDescendants()) do
+        if o:IsA("TextButton") and o.Text == "⚔️ Farm" then side = o.Parent end
+    end
+    local tab = item("🗺️ Teleport", 6, side)
+    tab.Size, tab.TextXAlignment = UDim2.new(1, 0, 0, 27), Enum.TextXAlignment.Left
+    tab.Activated:Connect(function() show("Teleport") end)
 end
 
 -- ===== MASTERY TARGET, ESP PLAYER, NHẶT ĐỒ, ẨN THÔNG BÁO =====
@@ -3164,6 +3253,20 @@ do
                 press(b)
                 task.wait(0.2)
             end
+        end
+    end)
+end
+
+-- ===== ẨN CON TRỎ KHI ĐANG FARM =====
+do
+    local UIS, hid = game:GetService("UserInputService"), false
+    game:GetService("RunService").RenderStepped:Connect(function()
+        if not gui.Parent then return end
+        local active = farming or _G.DD12_MAT or _G.DD12_SPC or _G.DD12_TYR or _G.DD12_MST or _G.DD12_EVT
+        if active then
+            UIS.MouseIconEnabled, hid = false, true
+        elseif hid then
+            UIS.MouseIconEnabled, hid = true, false
         end
     end)
 end
